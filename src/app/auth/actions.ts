@@ -1,48 +1,39 @@
 "use server";
 
-import { headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { SESSION_COOKIE } from "@/lib/auth";
+import { adminAuth } from "@/lib/firebase/admin";
 
-export type AuthState = { error?: string; message?: string } | undefined;
+const FIVE_DAYS = 5 * 24 * 60 * 60;
 
-const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
-
-export async function login(_: AuthState, form: FormData): Promise<AuthState> {
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email: str(form, "email"), password: str(form, "password") });
-  if (error) return { error: error.message };
+// Exchange a fresh Firebase ID token for an httpOnly session cookie.
+export async function createSession(idToken: string) {
+  try {
+    const claims = await adminAuth().verifyIdToken(idToken);
+    // Only mint sessions right after a real sign-in, as Firebase recommends.
+    if (Date.now() / 1000 - claims.auth_time > 5 * 60) return { error: "Please sign in again." };
+    const session = await adminAuth().createSessionCookie(idToken, { expiresIn: FIVE_DAYS * 1000 });
+    (await cookies()).set(SESSION_COOKIE, session, {
+      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: FIVE_DAYS,
+    });
+  } catch {
+    return { error: "Could not sign in. Please try again." };
+  }
   redirect("/dashboard");
-}
-
-export async function signup(_: AuthState, form: FormData): Promise<AuthState> {
-  const password = str(form, "password");
-  if (password.length < 8) return { error: "Password must be at least 8 characters." };
-  if (password !== str(form, "confirm")) return { error: "Passwords do not match." };
-
-  const supabase = await createClient();
-  const origin = (await headers()).get("origin");
-  const { data, error } = await supabase.auth.signUp({
-    email: str(form, "email"),
-    password,
-    options: { data: { name: str(form, "name"), userName: str(form, "username") }, emailRedirectTo: `${origin}/auth/callback` },
-  });
-  if (error) return { error: error.message };
-  if (!data.session) return { message: "Check your email to confirm your account." };
-  redirect("/dashboard");
-}
-
-export async function oauth(form: FormData) {
-  const provider = str(form, "provider") as "google" | "github";
-  const supabase = await createClient();
-  const origin = (await headers()).get("origin");
-  const { data, error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo: `${origin}/auth/callback` } });
-  if (error) redirect(`/login?error=${encodeURIComponent(error.message)}`);
-  redirect(data.url);
 }
 
 export async function signout() {
-  const supabase = await createClient();
-  await supabase.auth.signOut();
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (token) {
+    try {
+      const { sub } = await adminAuth().verifySessionCookie(token);
+      await adminAuth().revokeRefreshTokens(sub);
+    } catch {
+      // Already invalid: clearing the cookie is enough.
+    }
+  }
+  store.delete(SESSION_COOKIE);
   redirect("/login");
 }
