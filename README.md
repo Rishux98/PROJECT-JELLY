@@ -11,14 +11,20 @@ JellyFlow is a visual thinking tool to brainstorm, sketch and organize ideas on 
 - Connectors: solid, dashed or dotted, with adjustable thickness and color
 - Undo/redo, zoom and pan, background color, export to JSON or SVG
 - Live sync between open tabs over Supabase Realtime broadcast
+- **AI board copilot:** type "map a signup flow" and a model draws the whole flowchart as normal, editable shapes, with an on-screen daily spend cap
+- **Voice to flowchart:** describe a process out loud in Hindi or English; Gnani transcribes it, the model draws it, and Gnani reads a summary back
+- Labels on connectors (e.g. Yes / No out of a decision)
+- Guided tour on first visit to the dashboard and to a board, replayable from the **?** button
 
 ## Stack
 
-Next.js 16 (App Router, Server Actions, `proxy.ts`), React 19, TypeScript, Tailwind CSS 4, Firebase Auth, Supabase (Postgres, Storage, Realtime).
+Next.js 16 (App Router, Server Actions, `proxy.ts`), React 19, TypeScript, Tailwind CSS 4, Firebase Auth, Supabase (Postgres, Storage, Realtime), Prune and Featherless (models), Gnani (speech).
 
 One monolith, no separate backend:
 - **Auth:** Firebase signs the user in the browser. The server swaps the ID token for an httpOnly session cookie (`firebase-admin`), and every page and server action verifies that cookie.
 - **Data:** only the server talks to Supabase, using the service role key, and it checks owner/editor access on every query. The browser's publishable key has no table access; it is used for live-sync broadcast only.
+- **AI:** the browser never sees a model or speech key. The `drawFlow` server action checks edit access and the user's daily cap, asks the model (through Prune, or Featherless for open models) for a small JSON graph, validates it, lays it out (`src/lib/ai/flow.ts`) and returns ordinary canvas objects. The board saves them like any other edit, so undo, live sync and export just work.
+- **Voice:** the browser records 16 kHz WAV (Gnani doesn't take WebM) and posts it to `/api/voice/transcribe`; summaries are spoken through `/api/voice/speak`. Both routes verify the session cookie.
 
 ## Structure
 
@@ -31,11 +37,16 @@ src/lib/workspaces.ts            owner/editor/viewer access check
 src/lib/canvas.ts                canvas object model, colors, geometry
 src/lib/project-file.ts          import/export format (+ .test.ts)
 src/lib/supabase/                server (service role) and browser (realtime) clients
+src/lib/ai/flow.ts               model JSON -> validated graph -> laid-out shapes (+ .test.ts)
+src/lib/ai/llm.ts, usage.ts      Prune / Featherless calls, receipts, per-user daily spend cap
+src/lib/voice/                   Gnani speech-to-text / text-to-speech, browser WAV recorder
+src/app/api/voice/               transcribe and speak route handlers
+src/app/Tour.tsx                 first-visit guided tour
 src/app/Logo.tsx, icon.svg       brand mark and favicon
 src/app/(auth)/                  login and signup pages
 src/app/auth/                    session cookie create / sign-out actions
 src/app/dashboard/               project list, profile, server actions
-src/app/workspace/[workspace_id] canvas editor + save actions
+src/app/workspace/[workspace_id] canvas editor, save actions, AI copilot panel
 ```
 
 ## Setup
@@ -43,7 +54,12 @@ src/app/workspace/[workspace_id] canvas editor + save actions
 1. **Supabase:** create a project and run `supabase/schema.sql` in the SQL editor.
 2. **Firebase:** create a project, add a Web app, and enable Email/Password, Google and GitHub under Authentication -> Sign-in method. `localhost` is an authorized domain by default; add your production domain later.
 3. Copy `.env.example` to `.env.local` and fill in the Firebase web config, the Firebase service account and the Supabase keys.
-4. Run:
+4. Optional, for the AI copilot and voice (the copilot panel says what's missing):
+   - **Prune:** sign up at <https://www.withprune.com/hackodisha>, save a provider key (OpenAI, Anthropic, Gemini or OpenRouter) under Connect -> Providers, create a key under Connect -> API Keys, and set `PRUNE_API_KEY` (and `PRUNE_MODEL` to a model that provider serves).
+   - **Featherless:** create an API key at <https://featherless.ai> and set `FEATHERLESS_API_KEY`. With both set, the panel lets you pick the model.
+   - **Gnani:** create a key at <https://app.gnani.ai/voice> and set `GNANI_API_KEY` to turn on the mic button and read-aloud.
+   - Re-run `supabase/schema.sql` to add the `ai_usage` table, so spend is remembered across restarts.
+5. Run:
 
 ```bash
 npm install
@@ -51,3 +67,14 @@ npm run dev     # http://localhost:3000
 npm test        # import/export self-check
 npm run build
 ```
+
+## Built at HackOdisha 6.0
+
+Work for the hackathon starts after commit `6c507af` (the last commit of the existing app). Added during the event:
+
+- AI board copilot with Prune (gateway, spend caps, signed receipts) and Featherless (open models), with a per-user daily spend meter
+- Voice to flowchart in Hindi and English with Gnani speech-to-text and text-to-speech
+- Automatic flowchart layout: main path down the middle, branches to the side, loops around the outside
+- Connector labels, cleaner connector routing, first-visit guided tours
+- Fix: one browser Supabase client per tab
+
