@@ -53,6 +53,12 @@ for each row execute function public.touch_workspace();
 alter table public.workspace enable row level security;
 alter table public.canvas_objects enable row level security;
 
+-- Newer Supabase projects don't auto-grant new tables to the API roles: grant the server's
+-- role explicitly, and make sure the browser roles have nothing.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.workspace, public.canvas_objects to service_role;
+revoke all on public.workspace, public.canvas_objects from anon, authenticated;
+
 -- Profile pictures: public read through the bucket URL. Only the server uploads.
 insert into storage.buckets (id, name, public) values ('profile', 'profile', true)
 on conflict (id) do nothing;
