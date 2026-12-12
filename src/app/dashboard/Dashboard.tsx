@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { signout } from "@/app/auth/actions";
 import { Logo } from "@/app/Logo";
 import { HelpButton, Tour, useTour, type TourStep } from "@/app/Tour";
@@ -111,11 +111,16 @@ export default function Dashboard({ workspaces, profile }: { workspaces: Workspa
   );
 }
 
+const noop = () => () => {};
+
 function ProjectCard({ w, run }: { w: WorkspaceRow; run: (fn: () => Promise<unknown>) => void }) {
   const [menu, setMenu] = useState(false);
   const starred = !!w.data?.isStarred;
   const bg = w.data?.backgroundColor ? argbToCss(w.data.backgroundColor.replace("#", "")) : "#ffffff";
-  const edited = w["last edited"] ? new Date(w["last edited"]).toLocaleString() : "Never";
+  // Format in the browser only: the server's locale and timezone differ from the viewer's,
+  // which made hydration fail ("PM" vs "pm") and would show server time once deployed.
+  const inBrowser = useSyncExternalStore(noop, () => true, () => false);
+  const edited = !w["last edited"] ? "Never" : inBrowser ? new Date(w["last edited"]).toLocaleString() : "…";
 
   return (
     <div className="group relative overflow-hidden rounded-xl border border-tab-border bg-tab">
