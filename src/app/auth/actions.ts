@@ -17,8 +17,11 @@ export async function createSession(idToken: string) {
     (await cookies()).set(SESSION_COOKIE, session, {
       httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: FIVE_DAYS,
     });
-  } catch {
-    return { error: "Could not sign in. Please try again." };
+  } catch (e) {
+    console.error("createSession failed:", e);
+    // Show the real cause in development; keep production generic.
+    const detail = process.env.NODE_ENV !== "production" && e instanceof Error ? ` (${e.message})` : "";
+    return { error: `Could not sign in. Please try again.${detail}` };
   }
   redirect("/dashboard");
 }
