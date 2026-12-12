@@ -35,8 +35,14 @@ export type ChatResult = {
   receipt: Receipt | null;
 };
 
+const RECEIPT_KEYS = [
+  "cost_with_prune_usd", "cost_without_prune_usd", "cost_saved_usd", "tokens_saved", "cache_hit", "cache_type",
+  "provider", "original_model", "routed_model", "optimizations_applied", "pipeline_savings_percent", "customer_id",
+];
+
 export class AiError extends Error {
-  constructor(message: string, readonly code: "not_configured" | "spend_cap" | "upstream" = "upstream") { super(message); }
+  readonly code: "not_configured" | "spend_cap" | "upstream";
+  constructor(message: string, code: AiError["code"] = "upstream") { super(message); this.code = code; }
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -74,10 +80,14 @@ export async function chat(messages: Message[], opts: { provider?: ProviderId; c
     throw new AiError(`${p.label} error ${res.status}${detail ? `: ${detail}` : ""}`);
   }
 
+  // OpenAI shape (choices/usage), or Gemini's own shape (candidates/usageMetadata), which Prune
+  // passes through unchanged when the upstream is Gemini.
   const choice = (body?.choices as { message?: { content?: string } }[] | undefined)?.[0];
-  const text = choice?.message?.content ?? "";
+  const parts = (body?.candidates as { content?: { parts?: { text?: string; thought?: boolean }[] } }[] | undefined)?.[0]?.content?.parts;
+  const text = choice?.message?.content ?? parts?.filter((x) => !x.thought).map((x) => x.text ?? "").join("") ?? "";
   const usage = (body?.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number };
-  const tokens = { input: usage.prompt_tokens ?? 0, output: usage.completion_tokens ?? 0 };
+  const gemini = (body?.usageMetadata ?? {}) as { promptTokenCount?: number; candidatesTokenCount?: number };
+  const tokens = { input: usage.prompt_tokens ?? gemini.promptTokenCount ?? 0, output: usage.completion_tokens ?? gemini.candidatesTokenCount ?? 0 };
 
   let receipt: Receipt | null = null;
   const meta = body?.prune_metadata as Record<string, unknown> | undefined;
@@ -86,10 +96,12 @@ export async function chat(messages: Message[], opts: { provider?: ProviderId; c
       costUsd: num(meta.cost_with_prune_usd),
       costWithoutPruneUsd: num(meta.cost_without_prune_usd),
       cacheHit: typeof meta.cache_hit === "boolean" ? meta.cache_hit : null,
-      signed: typeof (meta.receipt_signature ?? body?.receipt_signature) === "string",
-      signingKeyId: String(meta.receipt_signing_key_id ?? body?.receipt_signing_key_id ?? "") || null,
-      routedModel: res.headers.get("x-prune-routed-model"),
-      raw: meta,
+      signed: typeof (meta.receipt_signature ?? res.headers.get("x-prune-receipt-signature")) === "string",
+      signingKeyId: typeof meta.receipt_signing_key_id === "string" ? meta.receipt_signing_key_id : null,
+      routedModel: res.headers.get("x-prune-served-model") ?? (typeof meta.receipt_model === "string" ? meta.receipt_model : null),
+      // The signed receipt fields plus the cost and optimisation summary (the full metadata has ~150 keys).
+      raw: Object.fromEntries(Object.entries(meta).filter(([k]) =>
+        k.startsWith("receipt_") || RECEIPT_KEYS.includes(k))),
     };
   }
 
@@ -97,7 +109,7 @@ export async function chat(messages: Message[], opts: { provider?: ProviderId; c
   const estimate = (tokens.input * price("AI_PRICE_INPUT_PER_MTOK", 0.15) + tokens.output * price("AI_PRICE_OUTPUT_PER_MTOK", 0.6)) / 1e6;
   const reported = receipt?.costUsd;
   return {
-    text, provider: p.id, model: (body?.model as string) || p.model, tokens,
+    text, provider: p.id, model: receipt?.routedModel || (body?.model as string) || (body?.modelVersion as string) || p.model, tokens,
     costUsd: reported ?? estimate, estimated: reported == null, receipt,
   };
 }

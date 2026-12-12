@@ -8,7 +8,8 @@ export type VoiceLang = "auto" | "hi" | "en";
 const STT_CODES: Record<VoiceLang, string> = { auto: "hi-IN,en-IN", hi: "hi-IN", en: "en-IN" };
 
 export class VoiceError extends Error {
-  constructor(message: string, readonly status = 502) { super(message); }
+  readonly status: number;
+  constructor(message: string, status = 502) { super(message); this.status = status; }
 }
 
 function key() {
