@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+/* JellyFlow brand */
+@theme inline {
+  --color-primary: #8b5cf6;
+  --color-scaffold: #f8f7fc;
+  --color-tab: #ffffff;
+  --color-tab-border: #e4e0f0;
+  --font-sans: var(--font-brand), system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-scaffold);
+  color: #171717;
+  font-family: var(--font-sans);
+}
+
+@utility btn {
+  @apply rounded-lg px-4 py-2 font-medium transition disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-primary text-white hover:brightness-110;
+}
+@utility btn-outline {
+  @apply btn border border-tab-border bg-white hover:bg-neutral-50;
+}
+@utility input {
+  @apply w-full rounded-lg border border-tab-border bg-white px-3 py-2 outline-none focus:border-primary;
+}
