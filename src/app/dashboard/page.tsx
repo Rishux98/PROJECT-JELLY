@@ -1,22 +1,20 @@
-import { createClient } from "@/lib/supabase/server";
 import type { WorkspaceRow } from "@/lib/canvas";
+import { requireUser } from "@/lib/auth";
+import { adminAuth } from "@/lib/firebase/admin";
+import { db } from "@/lib/supabase/server";
 import Dashboard from "./Dashboard";
 
 export default async function DashboardPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const { data } = await supabase
-    .from("workspace")
-    .select("*")
-    .eq("owner", user!.id)
-    .order("last edited", { ascending: false, nullsFirst: false });
+  const { uid } = await requireUser();
+  const [account, { data }] = await Promise.all([
+    adminAuth().getUser(uid), // fresh profile, not the snapshot inside the session cookie
+    db().from("workspace").select("*").eq("owner", uid).order("last edited", { ascending: false, nullsFirst: false }),
+  ]);
 
-  const m = user!.user_metadata ?? {};
   const profile = {
-    email: user!.email ?? "",
-    name: m.name ?? m.full_name ?? user!.email?.split("@")[0] ?? "",
-    username: m.userName ?? m.preferred_username ?? m.user_name ?? "",
-    avatar: m.profile_picture_url ?? m.avatar_url ?? m.picture ?? "",
+    email: account.email ?? "",
+    name: account.displayName ?? account.email?.split("@")[0] ?? "",
+    avatar: account.photoURL ?? "",
   };
 
   return <Dashboard workspaces={(data ?? []) as WorkspaceRow[]} profile={profile} />;

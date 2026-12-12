@@ -1,18 +1,14 @@
 "use server";
 
-import { createClient as createAdmin } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { requireUser, SESSION_COOKIE } from "@/lib/auth";
+import { adminAuth } from "@/lib/firebase/admin";
 import { remapImport, type ProjectFile } from "@/lib/project-file";
-import { createClient } from "@/lib/supabase/server";
+import { db } from "@/lib/supabase/server";
 
-// Row level security (supabase/schema.sql) enforces ownership on every query below.
-async function authed() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  return { supabase, user };
-}
+// db() bypasses RLS, so every query below is scoped to the signed-in owner.
 
 const done = (error: { message: string } | null) => {
   if (error) throw new Error(error.message);
@@ -20,10 +16,10 @@ const done = (error: { message: string } | null) => {
 };
 
 export async function createWorkspace() {
-  const { supabase, user } = await authed();
-  const { data, error } = await supabase
+  const { uid } = await requireUser();
+  const { data, error } = await db()
     .from("workspace")
-    .insert({ owner: user.id, name: "New Project", data: { isStarred: false } })
+    .insert({ owner: uid, name: "New Project", data: { isStarred: false } })
     .select("id")
     .single();
   if (error) throw new Error(error.message);
@@ -31,38 +27,40 @@ export async function createWorkspace() {
 }
 
 export async function renameWorkspace(id: string, name: string) {
-  const { supabase } = await authed();
-  done((await supabase.from("workspace").update({ name: name.trim() || "Untitled" }).eq("id", id)).error);
+  const { uid } = await requireUser();
+  done((await db().from("workspace").update({ name: name.trim().slice(0, 120) || "Untitled" }).eq("id", id).eq("owner", uid)).error);
 }
 
-export async function setStarred(id: string, data: Record<string, unknown>, isStarred: boolean) {
-  const { supabase } = await authed();
-  done((await supabase.from("workspace").update({ data: { ...data, isStarred } }).eq("id", id)).error);
+export async function setStarred(id: string, isStarred: boolean) {
+  const { uid } = await requireUser();
+  const { data: ws } = await db().from("workspace").select("data").eq("id", id).eq("owner", uid).maybeSingle();
+  if (!ws) throw new Error("Project not found.");
+  done((await db().from("workspace").update({ data: { ...ws.data, isStarred } }).eq("id", id).eq("owner", uid)).error);
 }
 
 export async function deleteWorkspace(id: string) {
-  const { supabase } = await authed();
+  const { uid } = await requireUser();
   // canvas_objects cascade on delete.
-  done((await supabase.from("workspace").delete().eq("id", id)).error);
+  done((await db().from("workspace").delete().eq("id", id).eq("owner", uid)).error);
 }
 
 export async function importWorkspace(json: string) {
-  const { supabase, user } = await authed();
+  const { uid } = await requireUser();
   let parsed: ReturnType<typeof remapImport>;
   try {
     parsed = remapImport(JSON.parse(json) as ProjectFile, () => crypto.randomUUID());
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Invalid file." };
   }
-  const { data, error } = await supabase
+  const { data, error } = await db()
     .from("workspace")
-    .insert({ owner: user.id, name: parsed.name, data: parsed.data })
+    .insert({ owner: uid, name: parsed.name.slice(0, 120), data: parsed.data })
     .select("id")
     .single();
   if (error) return { error: error.message };
   if (parsed.objects.length) {
     const rows = parsed.objects.map((object) => ({ id: object.id, object, workspace_id: data.id }));
-    const res = await supabase.from("canvas_objects").insert(rows);
+    const res = await db().from("canvas_objects").insert(rows);
     if (res.error) return { error: res.error.message };
   }
   revalidatePath("/dashboard");
@@ -70,27 +68,28 @@ export async function importWorkspace(json: string) {
 }
 
 export async function updateProfile(form: FormData) {
-  const { supabase, user } = await authed();
-  const meta: Record<string, string> = { name: String(form.get("name") ?? ""), userName: String(form.get("username") ?? "") };
+  const { uid } = await requireUser();
+  const update: { displayName: string; photoURL?: string } = { displayName: String(form.get("name") ?? "").trim().slice(0, 80) };
   const file = form.get("avatar");
   if (file instanceof File && file.size > 0) {
     if (!file.type.startsWith("image/") || file.size > 2_000_000) throw new Error("Avatar must be an image under 2 MB.");
-    const path = `${user.id}/avatar-${Date.now()}`;
-    const up = await supabase.storage.from("profile").upload(path, file, { upsert: true, contentType: file.type });
+    const path = `${uid}/avatar-${Date.now()}`;
+    const storage = db().storage.from("profile");
+    const up = await storage.upload(path, file, { upsert: true, contentType: file.type });
     if (up.error) throw new Error(up.error.message);
-    meta.profile_picture_url = supabase.storage.from("profile").getPublicUrl(path).data.publicUrl;
+    update.photoURL = storage.getPublicUrl(path).data.publicUrl;
   }
-  done((await supabase.auth.updateUser({ data: meta })).error);
+  await adminAuth().updateUser(uid, update);
+  revalidatePath("/dashboard");
 }
 
 export async function deleteAccount() {
-  const { supabase, user } = await authed();
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key) throw new Error("Account deletion needs SUPABASE_SERVICE_ROLE_KEY on the server.");
-  const admin = createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, { auth: { persistSession: false } });
-  // Workspaces and canvas objects cascade from auth.users.
-  const { error } = await admin.auth.admin.deleteUser(user.id);
-  if (error) throw new Error(error.message);
-  await supabase.auth.signOut();
+  const { uid } = await requireUser();
+  done((await db().from("workspace").delete().eq("owner", uid)).error);
+  const storage = db().storage.from("profile");
+  const { data: files } = await storage.list(uid);
+  if (files?.length) await storage.remove(files.map((f) => `${uid}/${f.name}`));
+  await adminAuth().deleteUser(uid);
+  (await cookies()).delete(SESSION_COOKIE);
   redirect("/signup");
 }

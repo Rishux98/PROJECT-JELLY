@@ -7,7 +7,7 @@ import { Logo } from "@/app/Logo";
 import { argbToCss, type WorkspaceRow } from "@/lib/canvas";
 import { createWorkspace, deleteAccount, deleteWorkspace, importWorkspace, renameWorkspace, setStarred, updateProfile } from "./actions";
 
-type Profile = { email: string; name: string; username: string; avatar: string };
+type Profile = { email: string; name: string; avatar: string };
 
 export default function Dashboard({ workspaces, profile }: { workspaces: WorkspaceRow[]; profile: Profile }) {
   const [tab, setTab] = useState<"all" | "starred">("all");
@@ -110,7 +110,7 @@ function ProjectCard({ w, run }: { w: WorkspaceRow; run: (fn: () => Promise<unkn
           <div className="text-xs text-neutral-500">Edited {edited}</div>
         </div>
         <button aria-label={starred ? "Unstar" : "Star"} className={starred ? "text-primary" : "text-neutral-300 hover:text-primary"}
-          onClick={() => run(() => setStarred(w.id, w.data ?? {}, !starred))}>★</button>
+          onClick={() => run(() => setStarred(w.id, !starred))}>★</button>
         <button aria-label="Project options" className="px-1 text-neutral-500" onClick={() => setMenu(!menu)}>⋮</button>
       </div>
       {menu && (
@@ -137,7 +137,6 @@ function ProfileDialog({ profile, onClose, run }: { profile: Profile; onClose: (
         <h2 className="text-xl font-bold">Edit profile</h2>
         <form className="space-y-3" action={(f) => { run(() => updateProfile(f)); onClose(); }}>
           <label className="block text-sm">Name<input className="input mt-1" name="name" defaultValue={profile.name} /></label>
-          <label className="block text-sm">Username<input className="input mt-1" name="username" defaultValue={profile.username} /></label>
           <label className="block text-sm">Profile picture<input className="mt-1 block text-sm" name="avatar" type="file" accept="image/*" /></label>
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-outline" onClick={onClose}>Cancel</button>
