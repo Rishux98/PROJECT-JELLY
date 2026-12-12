@@ -29,6 +29,8 @@ export type ConnectorObject = {
   target_alignment: Point;
   thickness: number;
   connection_type: ConnectionType;
+  label?: string; // optional text on the line, e.g. "Yes" / "No" out of a decision
+  route_offset?: number; // extra clearance for a line that leaves and enters on the same side (loops)
 };
 export type CanvasObject = ShapeObject | ConnectorObject;
 
@@ -68,14 +70,54 @@ export const anchorPoint = (o: ShapeObject, a: Point): Point => {
 
 export const ANCHORS: Point[] = [{ x: 0, y: -1 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 1, y: 0 }];
 
-// Orthogonal elbow path between two anchors (stepped connectors).
-export function connectorPath(s: Point, sa: Point, t: Point, ta: Point): string {
+// Orthogonal elbow route between two anchors (stepped connectors), as a list of corner points.
+export function connectorPoints(s: Point, sa: Point, t: Point, ta: Point, offset = 0): Point[] {
   const gap = 24;
   const s2 = { x: s.x + sa.x * gap, y: s.y + sa.y * gap };
   const t2 = { x: t.x + ta.x * gap, y: t.y + ta.y * gap };
-  const mid = sa.x !== 0 ? { x: (s2.x + t2.x) / 2, y: s2.y } : { x: s2.x, y: (s2.y + t2.y) / 2 };
-  const mid2 = sa.x !== 0 ? { x: mid.x, y: t2.y } : { x: t2.x, y: mid.y };
-  return `M${s.x},${s.y} L${s2.x},${s2.y} L${mid.x},${mid.y} L${mid2.x},${mid2.y} L${t2.x},${t2.y} L${t.x},${t.y}`;
+  const horizontal = sa.x !== 0;
+  // Both ends on the same side (a loop back up the chart): run along the outside edge, plus any
+  // extra clearance, instead of cutting between the two nodes.
+  if (horizontal && sa.x === ta.x) {
+    const x = sa.x > 0 ? Math.max(s2.x, t2.x) + offset : Math.min(s2.x, t2.x) - offset;
+    return [s, s2, { x, y: s2.y }, { x, y: t2.y }, t2, t];
+  }
+  if (!horizontal && sa.y === ta.y && ta.x === 0) {
+    const y = sa.y > 0 ? Math.max(s2.y, t2.y) + offset : Math.min(s2.y, t2.y) - offset;
+    return [s, s2, { x: s2.x, y }, { x: t2.x, y }, t2, t];
+  }
+  // Bottom out, top in (or the reverse) with the target further along: turn just before the
+  // target, so a line that skips rows runs down its own column instead of across a row.
+  if (!horizontal && ta.x === 0 && ta.y === -sa.y && (t2.y - s2.y) * sa.y > 0)
+    return s2.x === t2.x ? [s, t] : [s, s2, { x: s2.x, y: t2.y }, t2, t];
+  // Side out, into the top of a box higher up (a loop back): keep going outward, climb, and
+  // come in over the target through the gap above it.
+  if (horizontal && ta.x === 0 && ta.y === -1 && t2.y < s2.y) {
+    const x = s2.x + sa.x * offset;
+    return [s, s2, { x, y: s2.y }, { x, y: t2.y }, t2, t];
+  }
+  // Side out, top/bottom in (or the reverse): one clean corner when the target lies that way.
+  if (horizontal && ta.x === 0 && Math.sign(t2.x - s2.x) === sa.x && (ta.y < 0 ? s2.y <= t2.y : s2.y >= t2.y))
+    return [s, s2, { x: t2.x, y: s2.y }, t2, t];
+  if (!horizontal && ta.x !== 0 && Math.sign(t2.y - s2.y) === sa.y && (ta.x < 0 ? s2.x <= t2.x : s2.x >= t2.x))
+    return [s, s2, { x: s2.x, y: t2.y }, t2, t];
+  const mid = horizontal ? { x: (s2.x + t2.x) / 2, y: s2.y } : { x: s2.x, y: (s2.y + t2.y) / 2 };
+  const mid2 = horizontal ? { x: mid.x, y: t2.y } : { x: t2.x, y: mid.y };
+  return [s, s2, mid, mid2, t2, t];
+}
+
+// Halfway along a polyline, by length: where a connector's label sits.
+export function midpoint(points: Point[]): Point {
+  const lens = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
+  let half = lens.reduce((a, b) => a + b, 0) / 2;
+  for (let i = 0; i < lens.length; i++) {
+    if (half <= lens[i] && lens[i] > 0) {
+      const f = half / lens[i], a = points[i], b = points[i + 1];
+      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+    }
+    half -= lens[i];
+  }
+  return points[points.length - 1];
 }
 
 // --- text: stored as Quill-style deltas in JSON strings ---
