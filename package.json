@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types src/lib/project-file.test.ts"
+    "test": "node --experimental-strip-types src/lib/project-file.test.ts && node --experimental-strip-types src/lib/ai/flow.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
