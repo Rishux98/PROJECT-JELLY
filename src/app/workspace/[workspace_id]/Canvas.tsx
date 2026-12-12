@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ANCHORS, anchorPoint, bounds, PRIMARY, createConnector, createShape, hexToArgb, SECONDARY, TERTIARY, textToDelta, withBounds,
+  ANCHORS, anchorPoint, bounds, PRIMARY, type Rect, createConnector, createShape, hexToArgb, SECONDARY, TERTIARY, textToDelta, withBounds,
   type CanvasObject, type ConnectionType, type ConnectorObject, type Point, type ShapeObject, type ShapeType, type WorkspaceRow,
 } from "@/lib/canvas";
 import { createClient } from "@/lib/supabase/client";
 import { Logo } from "@/app/Logo";
+import { HelpButton, Tour, useTour, type TourStep } from "@/app/Tour";
 import { saveObjects, updateWorkspace } from "./actions";
+import Copilot from "./Copilot";
 import { Connector, Shape } from "./shapes";
 
 type Objects = Record<string, CanvasObject>;
@@ -27,6 +29,15 @@ const TOOLS: { mode: Mode; label: string; key: string }[] = [
   { mode: "cylinder", label: "⛁ Cylinder", key: "" }, { mode: "triangle", label: "△ Triangle", key: "" },
   { mode: "inverted_triangle", label: "▽ Inverted", key: "" }, { mode: "text_box", label: "T Text", key: "t" },
   { mode: "sticky_note", label: "🗒 Sticky note", key: "n" },
+];
+const TOUR: TourStep[] = [
+  { title: "This is your canvas", body: "Drag empty space to pan and Ctrl + scroll to zoom. Everything saves as you go and syncs live to anyone else with this board open." },
+  { target: "tools", title: "Add shapes", body: <>Pick a shape, or press its key (R, C, D, T, N…), then click the canvas to place it. Double-click a shape to type in it.</> },
+  { title: "Connect them", body: "Select a shape, then drag from one of its purple dots onto another shape to draw an arrow. Click an arrow to restyle it or give it a label like Yes / No." },
+  { target: "copilot", title: "Let AI draw it", body: <>Describe a process, or press 🎙 and say it in Hindi or English, and the copilot draws the whole flowchart. It reads a short summary back to you, and a meter shows today&apos;s AI spend.</> },
+  { target: "history", title: "Undo anything", body: "AI drawings too: Ctrl+Z takes a whole generated flowchart off in one step." },
+  { target: "export", title: "Take it with you", body: "Export JSON to re-import later, or SVG for slides and docs." },
+  { target: "help", title: "Replay any time", body: "Open this tour again from the ? button." },
 ];
 const BACKGROUNDS = ["#FFFFFF", "#F8F8F8", "#FFF7ED", "#F0FDF4", "#EFF6FF", "#FAF5FF", "#1E1E1E"];
 
@@ -48,6 +59,8 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
   const [name, setName] = useState(workspace.name);
   const [bg, setBg] = useState(workspace.data?.backgroundColor ? `#${workspace.data.backgroundColor.slice(-6)}` : "#FFFFFF");
   const [status, setStatus] = useState("");
+  const [copilot, setCopilot] = useState(false);
+  const tour = useTour("canvas");
   const history = useRef<{ past: Objects[]; future: Objects[] }>({ past: [], future: [] });
   const drag = useRef<Drag | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -262,6 +275,32 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // --- AI copilot: generated flowcharts go right of existing work, then the view fits them ---
+  function drawOrigin(): Point {
+    const shapes = Object.values(objectsRef.current).filter((o): o is ShapeObject => o.object_type !== "connector");
+    if (shapes.length) {
+      const rs = shapes.map(bounds);
+      return { x: Math.max(...rs.map((r) => r.x + r.w)) + 160, y: Math.min(...rs.map((r) => r.y)) };
+    }
+    return { x: (220 - view.x) / view.scale, y: (60 - view.y) / view.scale };
+  }
+
+  function fitTo(b: Rect) {
+    const r = svgRef.current!.getBoundingClientRect();
+    // Leave room for the tool palette on the left and the copilot panel on the right.
+    const left = readOnly ? 40 : 200, right = copilot ? 420 : 40, top = 40, bottom = 80;
+    const w = Math.max(200, r.width - left - right), h = Math.max(200, r.height - top - bottom);
+    const scale = Math.min(1.2, Math.max(0.2, Math.min(w / b.w, h / b.h)));
+    setView({ scale, x: left + (w - b.w * scale) / 2 - b.x * scale, y: top + (h - b.h * scale) / 2 - b.y * scale });
+  }
+
+  function addDrawing(objs: CanvasObject[], b: Rect) {
+    const before = objectsRef.current;
+    commit(before, { ...before, ...Object.fromEntries(objs.map((o) => [o.id, o])) });
+    setSelected(null);
+    fitTo(b);
+  }
+
   // --- workspace settings ---
   async function saveWorkspace(patch: { name?: string; backgroundColor?: string }) {
     try {
@@ -318,8 +357,12 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
         <span className="text-xs text-neutral-400">{status}</span>
         <div className="ml-auto flex items-center gap-2">
           {!readOnly && <>
-            <button className="btn-outline px-3 py-1" onClick={undo} disabled={!hist.past} aria-label="Undo">↶</button>
-            <button className="btn-outline px-3 py-1" onClick={redo} disabled={!hist.future} aria-label="Redo">↷</button>
+            <button data-tour="copilot" className={`px-3 py-1 ${copilot ? "btn-primary" : "btn-outline border-primary/40 text-primary"}`}
+              onClick={() => setCopilot(!copilot)} aria-pressed={copilot}>✨ AI copilot</button>
+            <span data-tour="history" className="flex gap-2">
+              <button className="btn-outline px-3 py-1" onClick={undo} disabled={!hist.past} aria-label="Undo">↶</button>
+              <button className="btn-outline px-3 py-1" onClick={redo} disabled={!hist.future} aria-label="Redo">↷</button>
+            </span>
             <label className="flex items-center gap-1 text-sm">Background
               <select className="rounded border border-tab-border px-1 py-1" value={bg} onChange={(e) => {
                 setBg(e.target.value);
@@ -329,15 +372,18 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
               </select>
             </label>
           </>}
-          <button className="btn-outline px-3 py-1" onClick={exportJson}>Export JSON</button>
-          <button className="btn-primary px-3 py-1" onClick={exportSvg}>Export SVG</button>
+          <span data-tour="export" className="flex gap-2">
+            <button className="btn-outline px-3 py-1" onClick={exportJson}>Export JSON</button>
+            <button className="btn-primary px-3 py-1" onClick={exportSvg}>Export SVG</button>
+          </span>
+          <HelpButton onClick={tour.start} />
         </div>
       </header>
 
       <div className="relative flex-1 overflow-hidden">
         {/* tool palette */}
         {!readOnly && (
-          <nav className="absolute top-4 left-4 z-10 flex flex-col gap-1 rounded-xl border border-tab-border bg-tab p-1 shadow-sm" aria-label="Tools">
+          <nav data-tour="tools" className="absolute top-4 left-4 z-10 flex flex-col gap-1 rounded-xl border border-tab-border bg-tab p-1 shadow-sm" aria-label="Tools">
             {TOOLS.map((t) => (
               <button key={t.mode} title={t.key ? `${t.label} (${t.key.toUpperCase()})` : t.label} aria-pressed={mode === t.mode}
                 onClick={() => setMode(t.mode)}
@@ -362,9 +408,17 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
               </select>
               <input type="range" min={1} max={8} value={sel.thickness} aria-label="Thickness"
                 onChange={(e) => update(sel.id, { thickness: Number(e.target.value) })} />
+              <input key={sel.id} className="w-24 rounded border border-tab-border px-2 py-1 text-sm" placeholder="Label" aria-label="Line label"
+                defaultValue={sel.label ?? ""} maxLength={30}
+                onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                onBlur={(e) => { const label = e.target.value.trim(); if (label !== (sel.label ?? "")) update(sel.id, { label: label || undefined }); }} />
             </>}
             <button className="rounded px-2 text-red-600 hover:bg-red-50" onClick={removeSelected}>Delete</button>
           </div>
+        )}
+
+        {copilot && !readOnly && (
+          <Copilot workspaceId={workspace.id} origin={drawOrigin} onDraw={addDrawing} onClose={() => setCopilot(false)} />
         )}
 
         {/* zoom controls */}
@@ -408,6 +462,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
           </g>
         </svg>
       </div>
+      <Tour steps={TOUR} open={tour.open} onClose={tour.close} />
     </div>
   );
 }
