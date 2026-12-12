@@ -1,23 +1,21 @@
 import { notFound } from "next/navigation";
-import type { CanvasObject, WorkspaceRow } from "@/lib/canvas";
-import { createClient } from "@/lib/supabase/server";
+import type { CanvasObject } from "@/lib/canvas";
+import { requireUser } from "@/lib/auth";
+import { db } from "@/lib/supabase/server";
+import { getWorkspaceAccess } from "@/lib/workspaces";
 import Canvas from "./Canvas";
+
+const UUID = /^[0-9a-f-]{36}$/i;
 
 export default async function WorkspacePage({ params }: PageProps<"/workspace/[workspace_id]">) {
   const { workspace_id } = await params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  if (!UUID.test(workspace_id)) notFound();
+  const { uid } = await requireUser();
 
-  // RLS returns nothing if the user may not view this workspace.
-  const [{ data: workspace }, { data: rows }] = await Promise.all([
-    supabase.from("workspace").select("*").eq("id", workspace_id).maybeSingle(),
-    supabase.from("canvas_objects").select("object").eq("workspace_id", workspace_id),
-  ]);
-  if (!workspace) notFound();
-
-  const ws = workspace as WorkspaceRow;
-  const readOnly = ws.owner !== user!.id && !ws.editorId.includes(user!.id);
+  const access = await getWorkspaceAccess(workspace_id, uid);
+  if (!access) notFound();
+  const { data: rows } = await db().from("canvas_objects").select("object").eq("workspace_id", workspace_id);
   const objects = (rows ?? []).map((r) => r.object as CanvasObject);
 
-  return <Canvas workspace={ws} initial={objects} readOnly={readOnly} />;
+  return <Canvas workspace={access.ws} initial={objects} readOnly={!access.canEdit} />;
 }

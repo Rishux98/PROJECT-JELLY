@@ -8,6 +8,7 @@ import {
 } from "@/lib/canvas";
 import { createClient } from "@/lib/supabase/client";
 import { Logo } from "@/app/Logo";
+import { saveObjects, updateWorkspace } from "./actions";
 import { Connector, Shape } from "./shapes";
 
 type Objects = Record<string, CanvasObject>;
@@ -79,12 +80,12 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
     const { upsert, remove } = diff(a, b);
     if (!upsert.length && !remove.length) return;
     broadcast(upsert, remove);
-    const results = await Promise.all([
-      upsert.length && supabase.from("canvas_objects").upsert(upsert.map((object) => ({ id: object.id, object, workspace_id: workspace.id }))),
-      remove.length && supabase.from("canvas_objects").delete().in("id", remove),
-    ]);
-    const err = results.find((r) => r && r.error);
-    setStatus(err && err.error ? `Save failed: ${err.error.message}` : "Saved");
+    try {
+      await saveObjects(workspace.id, upsert, remove);
+      setStatus("Saved");
+    } catch (e) {
+      setStatus(`Save failed: ${e instanceof Error ? e.message : "unknown error"}`);
+    }
   }
 
   function commit(before: Objects, after: Objects) {
@@ -262,9 +263,13 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
   });
 
   // --- workspace settings ---
-  async function saveWorkspace(patch: Partial<WorkspaceRow>) {
-    const { error } = await supabase.from("workspace").update(patch).eq("id", workspace.id);
-    setStatus(error ? `Save failed: ${error.message}` : "Saved");
+  async function saveWorkspace(patch: { name?: string; backgroundColor?: string }) {
+    try {
+      await updateWorkspace(workspace.id, patch);
+      setStatus("Saved");
+    } catch (e) {
+      setStatus(`Save failed: ${e instanceof Error ? e.message : "unknown error"}`);
+    }
   }
 
   function download(filename: string, content: string, type: string) {
@@ -318,7 +323,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
             <label className="flex items-center gap-1 text-sm">Background
               <select className="rounded border border-tab-border px-1 py-1" value={bg} onChange={(e) => {
                 setBg(e.target.value);
-                saveWorkspace({ data: { ...workspace.data, backgroundColor: `#FF${e.target.value.slice(1).toUpperCase()}` } });
+                saveWorkspace({ backgroundColor: `#FF${e.target.value.slice(1).toUpperCase()}` });
               }}>
                 {BACKGROUNDS.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
