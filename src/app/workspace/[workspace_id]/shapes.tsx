@@ -1,4 +1,4 @@
-import { anchorPoint, PRIMARY, ANCHORS, argbToCss, bounds, connectorPath, deltaToText, type ConnectorObject, type Rect, type ShapeObject } from "@/lib/canvas";
+import { anchorPoint, PRIMARY, ANCHORS, argbToCss, bounds, connectorPoints, deltaToText, midpoint, type ConnectorObject, type Rect, type ShapeObject } from "@/lib/canvas";
 
 // SVG outline for each node type, drawn inside its bounding box.
 function outline(o: ShapeObject, r: Rect, props: React.SVGProps<SVGElement>) {
@@ -82,12 +82,22 @@ function Handles({ o, r }: { o: ShapeObject; r: Rect }) {
 const DASH = { solid: undefined, dashed: "10 6", dotted: "2 5" };
 
 export function Connector({ c, source, target, selected }: { c: ConnectorObject; source: ShapeObject; target: ShapeObject; selected: boolean }) {
-  const d = connectorPath(anchorPoint(source, c.source_alignment), c.source_alignment, anchorPoint(target, c.target_alignment), c.target_alignment);
+  const points = connectorPoints(anchorPoint(source, c.source_alignment), c.source_alignment, anchorPoint(target, c.target_alignment), c.target_alignment, c.route_offset ?? 0);
+  const d = points.map((p, i) => `${i ? "L" : "M"}${p.x},${p.y}`).join(" ");
+  const label = c.label?.trim();
+  const at = label ? midpoint(points) : null;
+  const w = label ? Math.max(28, label.length * 7 + 14) : 0;
   return (
     <g data-role="connector" data-id={c.id} style={{ cursor: "pointer" }}>
       <path d={d} fill="none" stroke="transparent" strokeWidth={14} />
       <path d={d} fill="none" stroke={selected ? PRIMARY : argbToCss(c.color)} strokeWidth={c.thickness}
         strokeDasharray={DASH[c.connection_type]} strokeLinecap="round" strokeLinejoin="round" markerEnd="url(#arrow)" />
+      {at && (
+        <g>
+          <rect x={at.x - w / 2} y={at.y - 11} width={w} height={22} rx={11} fill="#fff" stroke={selected ? PRIMARY : "rgba(0,0,0,0.15)"} />
+          <text x={at.x} y={at.y} textAnchor="middle" dominantBaseline="central" fontSize={12} fill="#1a1a1a">{label}</text>
+        </g>
+      )}
     </g>
   );
 }

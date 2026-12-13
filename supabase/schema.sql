@@ -59,6 +59,32 @@ grant usage on schema public to service_role;
 grant select, insert, update, delete on public.workspace, public.canvas_objects to service_role;
 revoke all on public.workspace, public.canvas_objects from anon, authenticated;
 
+-- AI copilot: per-user daily spend, checked against AI_DAILY_CAP_USD before each model call.
+create table if not exists public.ai_usage (
+  uid text not null,
+  day date not null,
+  spent_usd numeric(12, 6) not null default 0,
+  requests integer not null default 0,
+  tokens integer not null default 0,
+  primary key (uid, day)
+);
+alter table public.ai_usage enable row level security;
+grant select, insert, update, delete on public.ai_usage to service_role;
+revoke all on public.ai_usage from anon, authenticated;
+
+-- Atomic add, so two drawings at once can't both read the old total.
+create or replace function public.add_ai_usage(p_uid text, p_day date, p_cost numeric, p_tokens integer)
+returns table (spent_usd numeric, requests integer)
+language sql security definer set search_path = public as $$
+  insert into public.ai_usage as u (uid, day, spent_usd, requests, tokens)
+  values (p_uid, p_day, p_cost, 1, p_tokens)
+  on conflict (uid, day) do update
+    set spent_usd = u.spent_usd + excluded.spent_usd, requests = u.requests + 1, tokens = u.tokens + excluded.tokens
+  returning u.spent_usd, u.requests;
+$$;
+revoke all on function public.add_ai_usage(text, date, numeric, integer) from public, anon, authenticated;
+grant execute on function public.add_ai_usage(text, date, numeric, integer) to service_role;
+
 -- Profile pictures: public read through the bucket URL. Only the server uploads.
 insert into storage.buckets (id, name, public) values ('profile', 'profile', true)
 on conflict (id) do nothing;

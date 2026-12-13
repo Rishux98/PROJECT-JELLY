@@ -1,13 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { signout } from "@/app/auth/actions";
 import { Logo } from "@/app/Logo";
+import { HelpButton, Tour, useTour, type TourStep } from "@/app/Tour";
 import { argbToCss, type WorkspaceRow } from "@/lib/canvas";
 import { createWorkspace, deleteAccount, deleteWorkspace, importWorkspace, renameWorkspace, setStarred, updateProfile } from "./actions";
 
 type Profile = { email: string; name: string; avatar: string };
+
+const TOUR: TourStep[] = [
+  {
+    title: "Welcome to JellyFlow 👋",
+    body: <>A shared whiteboard for flowcharts and ideas. Draw by hand, or just describe a process, typed or spoken in Hindi or English, and the AI copilot draws it for you. Here&apos;s a quick tour.</>,
+  },
+  { target: "new-project", title: "Start a project", body: "Every project is an infinite canvas. Create one and you land straight in it." },
+  { target: "import", title: "Bring a board in", body: "Import a JellyFlow .json file exported from any board, yours or a teammate's." },
+  { target: "tabs", title: "Star what matters", body: "Star projects from their card, then jump between all of them and your favourites here." },
+  { target: "search", title: "Search", body: "Filter projects by name as you type." },
+  { target: "profile", title: "Your profile", body: "Change your name and picture, or log out." },
+  { target: "help", title: "Replay any time", body: "Open this tour again from the ? button. Each board has its own tour too." },
+];
 
 export default function Dashboard({ workspaces, profile }: { workspaces: WorkspaceRow[]; profile: Profile }) {
   const [tab, setTab] = useState<"all" | "starred">("all");
@@ -16,6 +30,7 @@ export default function Dashboard({ workspaces, profile }: { workspaces: Workspa
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
+  const tour = useTour("dashboard");
 
   const list = workspaces.filter(
     (w) => (tab === "all" || w.data?.isStarred) && w.name.toLowerCase().includes(query.toLowerCase()),
@@ -37,9 +52,9 @@ export default function Dashboard({ workspaces, profile }: { workspaces: Workspa
   return (
     <div className="flex min-h-screen">
       <aside className="flex w-64 shrink-0 flex-col gap-2 border-r border-tab-border bg-tab p-4">
-        <div className="mb-4 flex items-center gap-2 text-2xl font-bold text-primary"><Logo />JellyFlow</div>
-        <button className="btn-primary" disabled={pending} onClick={() => run(createWorkspace)}>+ Start new project</button>
-        <button className="btn-outline" disabled={pending} onClick={() => fileInput.current?.click()}>Import project</button>
+        <div className="mb-4 flex items-center gap-2 text-2xl font-bold text-primary"><Logo />JellyFlow<HelpButton className="ml-auto" onClick={tour.start} /></div>
+        <button data-tour="new-project" className="btn-primary" disabled={pending} onClick={() => run(createWorkspace)}>+ Start new project</button>
+        <button data-tour="import" className="btn-outline" disabled={pending} onClick={() => fileInput.current?.click()}>Import project</button>
         <input
           ref={fileInput} type="file" accept="application/json,.json" hidden
           onChange={async (e) => {
@@ -48,7 +63,7 @@ export default function Dashboard({ workspaces, profile }: { workspaces: Workspa
             if (f) { const text = await f.text(); run(() => importWorkspace(text)); }
           }}
         />
-        <nav className="mt-4 flex flex-col gap-1">
+        <nav data-tour="tabs" className="mt-4 flex flex-col gap-1">
           {(["all", "starred"] as const).map((t) => (
             <button key={t} onClick={() => setTab(t)}
               className={`rounded-lg px-3 py-2 text-left capitalize ${tab === t ? "bg-primary/10 font-medium text-primary" : "hover:bg-neutral-100"}`}>
@@ -56,7 +71,7 @@ export default function Dashboard({ workspaces, profile }: { workspaces: Workspa
             </button>
           ))}
         </nav>
-        <div className="mt-auto flex items-center gap-3 border-t border-tab-border pt-4">
+        <div data-tour="profile" className="mt-auto flex items-center gap-3 border-t border-tab-border pt-4">
           {profile.avatar ? (
             // eslint-disable-next-line @next/next/no-img-element -- avatars come from arbitrary OAuth/storage hosts
             <img src={profile.avatar} alt="" className="h-9 w-9 rounded-full object-cover" />
@@ -76,7 +91,7 @@ export default function Dashboard({ workspaces, profile }: { workspaces: Workspa
       <main className="flex-1 p-8">
         <div className="mb-6 flex items-center justify-between gap-4">
           <h1 className="text-2xl font-bold">{tab === "all" ? "All projects" : "Starred projects"}</h1>
-          <input className="input max-w-xs" placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input data-tour="search" className="input max-w-xs" placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {list.length === 0 ? (
@@ -91,15 +106,21 @@ export default function Dashboard({ workspaces, profile }: { workspaces: Workspa
       </main>
 
       {showProfile && <ProfileDialog profile={profile} onClose={() => setShowProfile(false)} run={run} />}
+      <Tour steps={TOUR} open={tour.open} onClose={tour.close} />
     </div>
   );
 }
+
+const noop = () => () => {};
 
 function ProjectCard({ w, run }: { w: WorkspaceRow; run: (fn: () => Promise<unknown>) => void }) {
   const [menu, setMenu] = useState(false);
   const starred = !!w.data?.isStarred;
   const bg = w.data?.backgroundColor ? argbToCss(w.data.backgroundColor.replace("#", "")) : "#ffffff";
-  const edited = w["last edited"] ? new Date(w["last edited"]).toLocaleString() : "Never";
+  // Format in the browser only: the server's locale and timezone differ from the viewer's,
+  // which made hydration fail ("PM" vs "pm") and would show server time once deployed.
+  const inBrowser = useSyncExternalStore(noop, () => true, () => false);
+  const edited = !w["last edited"] ? "Never" : inBrowser ? new Date(w["last edited"]).toLocaleString() : "…";
 
   return (
     <div className="group relative overflow-hidden rounded-xl border border-tab-border bg-tab">
