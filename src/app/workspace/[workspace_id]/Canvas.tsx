@@ -22,7 +22,8 @@ import { boardBox } from "./BoardPicture";
 import { Connector, Line, Shape } from "./shapes";
 import { hasTextOptions, measureLabel, textShortcut, widestWord } from "./text-style";
 import { BackgroundPicker, SelectionToolbox, TextToolbar, ToolPalette, TOOLS, toolById, type Tool } from "./toolbars";
-import { createLive, LiveCursors, PresenceBar, type Me } from "./LiveCursors";
+import { createLive, LiveCursors, TeamBar, type Me, type TeamMember } from "./LiveCursors";
+import { useOnline } from "@/lib/online";
 import { pendingRequestCount } from "./share-actions";
 import ShareDialog from "./ShareDialog";
 
@@ -37,7 +38,7 @@ type Drag =
   | { kind: "connect"; sourceId: string; anchor: Point };
 
 const TOUR: TourStep[] = [
-  { target: "tools", title: "Add shapes", body: <>Pick a shape, line or arrow, or press its key, e.g. <Kbd>R</Kbd> rectangle, <Kbd>D</Kbd> diamond, <Kbd>A</Kbd> arrow. Drag on the board to draw it, and double-click a shape to type in it.</> },
+  { target: "tools", title: "Add shapes", body: <>Pick a shape, line or arrow, or press its key, e.g. <Kbd>R</Kbd> rectangle, <Kbd>D</Kbd> diamond, <Kbd>A</Kbd> arrow. Drag on the board to draw it, and double-click a shape to type in it. Lock the tool (<Kbd>Q</Kbd>) to draw several in a row.</> },
   { title: "Connect shapes", body: "Select a shape and drag one of its purple dots onto another shape. Click an arrow to restyle it or label it, e.g. Yes / No." },
   { target: "copilot", title: "AI copilot", body: <>Type or say a process in English or Hindi and the copilot draws it as shapes you can edit. It can also change this board, explain it, or map a GitHub repository. <Kbd>Ctrl</Kbd> + <Kbd>Z</Kbd> takes back a whole drawing or change.</> },
   { target: "zoom", title: "Move around", body: <>Drag empty space to pan, <Kbd>Ctrl</Kbd> + scroll to zoom. Edits save automatically and show up live for everyone on this board.</> },
@@ -55,17 +56,20 @@ type Status = { tone: "busy" | "ok" | "error"; text: string } | null;
 const isItem = (o: CanvasObject | undefined): o is Item => !!o && o.object_type !== "connector";
 const opensForText = (o: Item) => o.object_type === "text_box" || o.object_type === "sticky_note";
 
-export default function Canvas({ workspace, initial, readOnly, me, isOwner, initialRequests }: {
-  workspace: WorkspaceRow; initial: CanvasObject[]; readOnly: boolean; me: Me; isOwner: boolean; initialRequests: number;
+export default function Canvas({ workspace, initial, readOnly, me, team, isOwner, initialRequests }: {
+  workspace: WorkspaceRow; initial: CanvasObject[]; readOnly: boolean; me: Me; team: TeamMember[]; isOwner: boolean; initialRequests: number;
 }) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
   const [live] = useState(() => createLive(me));
+  const online = useOnline(me.uid);
   const [share, setShare] = useState(false);
   const [requests, setRequests] = useState(initialRequests);
   const [objects, setObjects] = useState<Objects>(() => Object.fromEntries(initial.map((o) => [o.id, o])));
   const objectsRef = useRef(objects);
   const [mode, setMode] = useState("pointer");
+  // Tool lock: the tool stays picked after each drawing, to draw several in a row (Q).
+  const [locked, setLocked] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   // A text box or sticky note placed but not yet committed: it joins the history (and is saved)
@@ -257,7 +261,7 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
     const rest = { ...objectsRef.current };
     delete rest[o.id];
     setSelected(o.id);
-    setMode("pointer");
+    if (!locked) setMode("pointer");
     if (opensForText(o)) {
       placed.current = o.id;
       setObjs({ ...rest, [o.id]: o });
@@ -491,6 +495,7 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
       else {
         const tool = TOOLS.find((t) => t.key === key);
         if (tool) setMode(tool.id);
+        else if (key === "q") setLocked(!locked);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -657,7 +662,7 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
           </>}
         </span>
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <div className="hidden sm:block"><PresenceBar live={live} me={me} /></div>
+          <div className="hidden sm:block"><TeamBar live={live} me={me} team={team} online={online} onNewcomer={router.refresh} /></div>
           <button data-tour="share" onClick={() => setShare(true)}
             aria-label={isOwner && requests > 0 ? `Share, ${requests} access ${requests === 1 ? "request" : "requests"}` : "Share"}
             className="btn-primary relative inline-flex h-8 items-center gap-1.5 px-2.5 py-0 sm:px-3">
@@ -702,7 +707,7 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
       </header>
 
       <div className="relative flex-1 overflow-hidden">
-        {!readOnly && <ToolPalette mode={mode} onMode={setMode} />}
+        {!readOnly && <ToolPalette mode={mode} onMode={setMode} locked={locked} onLock={() => setLocked(!locked)} />}
 
         {editing && isShape(objects[editing]) && hasTextOptions(objects[editing] as ShapeObject) && !readOnly && (
           <TextToolbar o={objects[editing] as ShapeObject} avoid={onScreen(editing)} inset={inset} onPatch={(patch) => styleShape(editing, patch)} />

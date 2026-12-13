@@ -149,7 +149,11 @@ export async function explainBoard(workspaceId: string, provider?: ProviderId): 
   const { graph } = describeBoard(await boardObjects(id));
   if (!graph.shapes.length) return { ok: false, error: "The board is empty, so there's nothing to explain yet." };
 
-  const r = await ask(uid, EXPLAIN, JSON.stringify(graph), provider, (reply) => {
+  // The language is decided here, from the labels: left to the model, it answered in Hindi for English boards.
+  const labels = graph.shapes.map((s) => s.label).join(" ");
+  const language: Lang = (labels.match(/[\u0900-\u097F]/g) ?? []).length > (labels.match(/[A-Za-z]/g) ?? []).length ? "hi" : "en";
+  const write = language === "hi" ? "Write only in Hindi, in Devanagari." : "Write only in English.";
+  const r = await ask(uid, `${EXPLAIN}\n${write}`, JSON.stringify(graph), provider, (reply) => {
     // Plain text for the speech engine: drop markdown marks; Gnani reads at most ~2,000 characters.
     const text = reply.replace(/[*#_`>]/g, "").replace(/\s+/g, " ").trim().slice(0, 1000);
     if (!text) throw new Error("The model returned no explanation of the diagram.");
@@ -157,5 +161,5 @@ export async function explainBoard(workspaceId: string, provider?: ProviderId): 
   });
   if (!r.ok) return r;
   const { value, ...meta } = r;
-  return { ...meta, summary: value, language: /[ऀ-ॿ]/.test(value) ? "hi" : "en" };
+  return { ...meta, summary: value, language };
 }
