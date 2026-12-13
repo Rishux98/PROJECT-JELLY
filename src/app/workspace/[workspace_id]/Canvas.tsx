@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Minus, Plus, Redo2, Sparkles, Undo2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronUp, CircleAlert, Download, Eye, LoaderCircle, Minus, Plus, Redo2, Sparkles, Undo2 } from "lucide-react";
 import {
   labelBox, ANCHORS, anchorPoint, bounds, boxFrom, createConnector, createLine, createShape, deltaToText, duplicate, fitText, flip, hexToArgb,
   isShape, objectBounds, PRIMARY, rotate90, snap45, textOn, textToDelta, translate, withBounds,
@@ -18,7 +18,7 @@ import Copilot from "./Copilot";
 import { boardBox } from "./BoardPicture";
 import { Connector, Line, Shape } from "./shapes";
 import { hasTextOptions, measureLabel, textShortcut, widestWord } from "./text-style";
-import { SelectionToolbox, TextToolbar, ToolPalette, TOOLS, toolById, type Tool } from "./toolbars";
+import { BackgroundPicker, SelectionToolbox, TextToolbar, ToolPalette, TOOLS, toolById, type Tool } from "./toolbars";
 import { createLive, LiveCursors, PresenceBar, type Me } from "./LiveCursors";
 import { pendingRequestCount } from "./share-actions";
 import ShareDialog from "./ShareDialog";
@@ -44,13 +44,14 @@ const TOUR: TourStep[] = [
   { target: "share", title: "Bring your team", body: <>Share a link or a join code, and choose who gets in: anyone with it, or only people you approve. You&apos;ll see everyone&apos;s cursor live; press <b>/</b> to say something next to yours.</> },
   { target: "help", title: "Replay any time", body: "Open this tour again from the help button." },
 ];
-const BACKGROUNDS = ["#FFFFFF", "#F8F8F8", "#FFF7ED", "#F0FDF4", "#EFF6FF", "#FAF5FF", "#1E1E1E"];
 const CLIP = "jellyflow/objects"; // marker for our own objects on the clipboard
 
 // Which objects changed between two snapshots (objects are replaced, never mutated).
 function diff(a: Objects, b: Objects) {
   return { upsert: Object.values(b).filter((o) => a[o.id] !== o), remove: Object.keys(a).filter((id) => !b[id]) };
 }
+
+type Status = { tone: "busy" | "ok" | "error"; text: string } | null;
 
 const isItem = (o: CanvasObject | undefined): o is Item => !!o && o.object_type !== "connector";
 const opensForText = (o: Item) => o.object_type === "text_box" || o.object_type === "sticky_note";
@@ -79,7 +80,8 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
   const [hist, setHist] = useState({ past: 0, future: 0 });
   const [name, setName] = useState(workspace.name);
   const [bg, setBg] = useState(workspace.data?.backgroundColor ? `#${workspace.data.backgroundColor.slice(-6)}` : "#FFFFFF");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState<Status>(null);
+  const saving = useRef(0); // saves still on their way
   const [copilot, setCopilot] = useState(false);
   const tour = useTour("canvas");
   const history = useRef<{ past: Objects[]; future: Objects[] }>({ past: [], future: [] });
@@ -130,12 +132,17 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
     const { upsert, remove } = diff(a, b);
     if (!upsert.length && !remove.length) return;
     broadcast(upsert, remove);
+    saving.current += 1;
+    setStatus({ tone: "busy", text: "Saving…" });
+    let error = "";
     try {
       await saveObjects(workspace.id, upsert, remove);
-      setStatus("Saved");
     } catch (e) {
-      setStatus(`Save failed: ${e instanceof Error ? e.message : "unknown error"}`);
+      error = e instanceof Error ? e.message : "unknown error";
     }
+    saving.current -= 1;
+    if (error) setStatus({ tone: "error", text: `Save failed: ${error}` });
+    else if (!saving.current) setStatus({ tone: "ok", text: "Saved" });
   }
 
   function commit(before: Objects, after: Objects) {
@@ -537,12 +544,12 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
     return { x: (220 - view.x) / view.scale, y: (60 - view.y) / view.scale };
   }
 
-  function fitTo(b: Rect) {
+  function fitTo(b: Rect, max = 1.2) {
     const r = svgRef.current!.getBoundingClientRect();
     // Leave room for the tool palette on the left and the copilot panel on the right.
     const left = readOnly ? 40 : 180, right = copilot ? 420 : 40, top = 40, bottom = 80;
     const w = Math.max(200, r.width - left - right), h = Math.max(200, r.height - top - bottom);
-    const scale = Math.min(1.2, Math.max(0.2, Math.min(w / b.w, h / b.h)));
+    const scale = Math.min(max, Math.max(0.2, Math.min(w / b.w, h / b.h)));
     setView({ scale, x: left + (w - b.w * scale) / 2 - b.x * scale, y: top + (h - b.h * scale) / 2 - b.y * scale });
   }
 
@@ -564,11 +571,12 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
 
   // --- workspace settings ---
   async function saveWorkspace(patch: { name?: string; backgroundColor?: string }) {
+    setStatus({ tone: "busy", text: "Saving…" });
     try {
       await updateWorkspace(workspace.id, patch);
-      setStatus("Saved");
+      setStatus({ tone: "ok", text: "Saved" });
     } catch (e) {
-      setStatus(`Save failed: ${e instanceof Error ? e.message : "unknown error"}`);
+      setStatus({ tone: "error", text: `Save failed: ${e instanceof Error ? e.message : "unknown error"}` });
     }
   }
 
@@ -579,7 +587,7 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
     const objs = Object.values(objectsRef.current);
     if (format === "json") return downloadProjectFile({ ...workspace, name }, objs);
     const box = boardBox(objs);
-    if (!box) { setStatus("Nothing to download yet: the board is empty."); return; }
+    if (!box) { setStatus({ tone: "error", text: "Nothing to download yet: the board is empty." }); return; }
     // The picture is taken from the board on screen: finish any typing and drop the selection first.
     (document.activeElement as HTMLElement | null)?.blur?.();
     setSelected(null);
@@ -587,7 +595,7 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
     try {
       await downloadPicture(svgRef.current!, box, bg, name, format);
     } catch (e) {
-      setStatus(`Download failed: ${e instanceof Error ? e.message : "unknown error"}`);
+      setStatus({ tone: "error", text: `Download failed: ${e instanceof Error ? e.message : "unknown error"}` });
     }
   }
 
@@ -604,11 +612,14 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
     if (Number.isFinite(n) && n > 0) zoomTo(n);
     setZoomText(null);
   }
-  function fitAll() {
+  function fitAll(max?: number) {
     const box = boardBox(Object.values(objectsRef.current), 0);
-    if (box) fitTo(box);
+    if (box) fitTo(box, max);
     else setView({ x: 0, y: 0, scale: 1 });
   }
+  // Open on the content: the whole board on screen, never zoomed in past 100%.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the board opens
+  useLayoutEffect(() => { fitAll(1); }, []);
 
   const sel = selected ? objects[selected] : undefined;
   const all = Object.values(objects);
@@ -616,21 +627,41 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
   const lines = all.filter((o): o is LineObject => o.object_type === "line");
   const connectors = all.filter((o): o is ConnectorObject => o.object_type === "connector");
   const connectSource = connect ? (objects[connect.source] as ShapeObject | undefined) : undefined;
+  const inset = copilot ? 396 : 0; // the copilot panel, which the toolbars keep clear of on wide screens
+
+  // Where an object is on screen (with room for its handles), so the toolbars can keep clear of it.
+  function onScreen(id: string | null): Rect | null {
+    const o = id ? objects[id] : undefined;
+    const rs = !o ? [] : o.object_type === "connector"
+      ? [objects[o.source_id], objects[o.target_id]].filter(isItem).map(objectBounds) : [objectBounds(o)];
+    if (!rs.length) return null;
+    const x1 = Math.min(...rs.map((r) => r.x)), y1 = Math.min(...rs.map((r) => r.y)), m = 30;
+    const x2 = Math.max(...rs.map((r) => r.x + r.w)), y2 = Math.max(...rs.map((r) => r.y + r.h));
+    return { x: x1 * view.scale + view.x - m, y: y1 * view.scale + view.y - m, w: (x2 - x1) * view.scale + 2 * m, h: (y2 - y1) * view.scale + 2 * m };
+  }
 
   return (
     <div className="fixed inset-0 flex flex-col">
       {/* top bar */}
-      <header className="z-10 flex items-center gap-3 border-b border-tab-border bg-tab px-4 py-2">
-        <Link href="/dashboard" className="flex items-center gap-2 font-bold text-primary"><Logo size={22} />JellyFlow</Link>
-        <span className="text-neutral-300">/</span>
-        <input className="w-56 rounded px-2 py-1 font-medium outline-none focus:ring-1 focus:ring-primary" value={name} readOnly={readOnly}
-          aria-label="Project name" onChange={(e) => setName(e.target.value)}
+      <header className="z-10 flex items-center gap-2 border-b border-tab-border bg-tab px-3 py-2 sm:gap-3 sm:px-4">
+        <Link href="/dashboard" className="flex shrink-0 items-center gap-2 font-bold text-primary" title="Back to your projects"
+          aria-label="JellyFlow, back to your projects"><Logo size={22} /><span className="hidden sm:inline">JellyFlow</span></Link>
+        <span className="hidden text-neutral-300 sm:inline">/</span>
+        <input className="min-w-0 max-w-80 rounded-md px-2 py-1 font-medium outline-none field-sizing-content hover:bg-neutral-100 focus:bg-white focus:ring-2 focus:ring-primary/40 read-only:hover:bg-transparent"
+          value={name} readOnly={readOnly} placeholder="Untitled" aria-label="Project name" title={readOnly ? undefined : "Rename the project"}
+          onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
           onBlur={() => name.trim() && name !== workspace.name && saveWorkspace({ name: name.trim() })} />
-        {readOnly && <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs">View only</span>}
-        <span className="text-xs text-neutral-400">{status}</span>
-        <div className="ml-auto flex items-center gap-2">
+        {readOnly && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600"><Eye size={13} />View only</span>}
+        <span role="status" className={`min-w-0 items-center gap-1 text-xs ${status?.tone === "error" ? "flex text-red-600" : "hidden text-neutral-400 sm:flex"}`}>
+          {status && <>
+            {status.tone === "busy" ? <LoaderCircle size={13} className="shrink-0 motion-safe:animate-spin" />
+              : status.tone === "ok" ? <Check size={13} className="shrink-0" /> : <CircleAlert size={13} className="shrink-0" />}
+            <span className="truncate">{status.text}</span>
+          </>}
+        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <PresenceBar live={live} me={me} />
-          <button data-tour="share" className="btn-primary relative px-3 py-1" onClick={() => setShare(true)}>
+          <button data-tour="share" className="btn-primary relative inline-flex h-8 items-center px-3 py-0" onClick={() => setShare(true)}>
             Share
             {isOwner && requests > 0 && (
               <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white"
@@ -638,23 +669,23 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
             )}
           </button>
           {!readOnly && <>
-            <button data-tour="copilot" className={`inline-flex items-center gap-1.5 px-3 py-1 ${copilot ? "btn-primary" : "btn-outline border-primary/40 text-primary"}`}
-              onClick={() => setCopilot(!copilot)} aria-pressed={copilot}><Sparkles size={15} />AI copilot</button>
-            <span data-tour="history" className="flex gap-2">
-              <button className="btn-outline px-2.5 py-1.5" onClick={undo} disabled={!hist.past} aria-label="Undo" title="Undo (Ctrl+Z)"><Undo2 size={16} /></button>
-              <button className="btn-outline px-2.5 py-1.5" onClick={redo} disabled={!hist.future} aria-label="Redo" title="Redo (Ctrl+Y)"><Redo2 size={16} /></button>
+            <button data-tour="copilot" title="AI copilot" aria-label="AI copilot" aria-pressed={copilot} onClick={() => setCopilot(!copilot)}
+              className={`inline-flex h-8 items-center gap-1.5 px-2.5 py-0 sm:px-3 ${copilot ? "btn-primary" : "btn-outline border-primary/40 text-primary"}`}>
+              <Sparkles size={15} /><span className="hidden md:inline">AI copilot</span>
+            </button>
+            <span data-tour="history" className="flex gap-1">
+              <button className="btn-outline flex h-8 w-8 items-center justify-center p-0" onClick={undo} disabled={!hist.past} aria-label="Undo" title="Undo (Ctrl+Z)"><Undo2 size={16} /></button>
+              <button className="btn-outline flex h-8 w-8 items-center justify-center p-0" onClick={redo} disabled={!hist.future} aria-label="Redo" title="Redo (Ctrl+Y)"><Redo2 size={16} /></button>
             </span>
-            <label className="flex items-center gap-1 text-sm">Background
-              <select className="rounded border border-tab-border px-1 py-1" value={bg} onChange={(e) => {
-                setBg(e.target.value);
-                saveWorkspace({ backgroundColor: `#FF${e.target.value.slice(1).toUpperCase()}` });
-              }}>
-                {BACKGROUNDS.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
+            <div className="hidden sm:block">
+              <BackgroundPicker value={bg} onPick={(hex) => { setBg(hex); saveWorkspace({ backgroundColor: `#FF${hex.slice(1)}` }); }} />
+            </div>
           </>}
           <div data-tour="export" className="relative">
-            <button className="btn-primary inline-flex items-center gap-1 px-3 py-1" aria-expanded={downloadMenu} onClick={() => setDownloadMenu(!downloadMenu)}>Download<ChevronDown size={15} /></button>
+            <button className="btn-outline inline-flex h-8 items-center gap-1.5 px-2.5 py-0 sm:px-3" title="Download" aria-label="Download"
+              aria-expanded={downloadMenu} onClick={() => setDownloadMenu(!downloadMenu)}>
+              <Download size={15} /><span className="hidden sm:inline">Download</span><ChevronDown size={14} className="hidden text-neutral-400 sm:block" />
+            </button>
             {downloadMenu && <>
               <div className="fixed inset-0 z-20" onClick={() => setDownloadMenu(false)} />
               <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-60 rounded-xl border border-tab-border bg-white py-1 shadow-lg">
@@ -675,10 +706,10 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
         {!readOnly && <ToolPalette mode={mode} onMode={setMode} />}
 
         {editing && isShape(objects[editing]) && hasTextOptions(objects[editing] as ShapeObject) && !readOnly && (
-          <TextToolbar o={objects[editing] as ShapeObject} onPatch={(patch) => styleShape(editing, patch)} />
+          <TextToolbar o={objects[editing] as ShapeObject} avoid={onScreen(editing)} inset={inset} onPatch={(patch) => styleShape(editing, patch)} />
         )}
         {sel && !readOnly && !editing && (
-          <SelectionToolbox key={sel.id} sel={sel}
+          <SelectionToolbox key={sel.id} sel={sel} avoid={onScreen(sel.id)} inset={inset}
             onPatch={(patch) => (isShape(sel) ? styleShape(sel.id, patch) : update(sel.id, patch))}
             onRotate={() => rotateOrFlip(rotate90)}
             onFlip={(horizontal) => rotateOrFlip((o) => flip(o, horizontal))}
@@ -688,6 +719,22 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
 
         {copilot && !readOnly && (
           <Copilot workspaceId={workspace.id} origin={drawOrigin} onDraw={addDrawing} onEdit={applyEdit} onClose={() => setCopilot(false)} />
+        )}
+
+        {!all.length && !copilot && (
+          <div className={`pointer-events-none absolute inset-0 z-[5] flex items-center justify-center ${readOnly ? "p-6" : "py-6 pr-6 pl-36"}`}>
+            <div className="max-w-sm rounded-2xl border border-tab-border bg-tab/95 px-6 py-5 text-center shadow-sm">
+              <h2 className="font-semibold">{readOnly ? "This board is empty" : "Start your board"}</h2>
+              {!readOnly && <>
+                <p className="mt-1.5 text-sm text-neutral-500">
+                  Pick a shape on the left and drag to draw it, or double-click anywhere to type. Or describe a process and let the AI copilot draw it.
+                </p>
+                <button className="btn-primary pointer-events-auto mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm" onClick={() => setCopilot(true)}>
+                  <Sparkles size={15} />Draw with AI
+                </button>
+              </>}
+            </div>
+          </div>
         )}
 
         {(editing || mode !== "pointer") && (
@@ -706,7 +753,7 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
           <span className="relative flex items-center">
             {/* Type a size and press Enter, like Paint's zoom box. */}
             <input aria-label="Zoom, in percent" title="Type a zoom level (10 to 400) and press Enter"
-              className="w-12 rounded border border-transparent bg-transparent px-1 py-0.5 text-right text-sm tabular-nums outline-none hover:border-tab-border focus:border-primary focus:bg-white"
+              className="w-11 rounded border border-transparent bg-transparent py-0.5 pr-0.5 pl-1 text-right text-sm tabular-nums outline-none hover:border-tab-border focus:border-primary focus:bg-white"
               value={zoomText ?? String(Math.round(view.scale * 100))} inputMode="numeric"
               onFocus={(e) => { setZoomText(String(Math.round(view.scale * 100))); requestAnimationFrame(() => e.target.select()); }}
               onChange={(e) => setZoomText(e.target.value.replace(/[^\d.]/g, ""))}
@@ -750,14 +797,14 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
             </marker>
             <filter id="note-shadow"><feDropShadow dx="0" dy="2" stdDeviation="2" floodOpacity="0.2" /></filter>
             <pattern id="dots" width={24 * view.scale} height={24 * view.scale} patternUnits="userSpaceOnUse" x={view.x} y={view.y}>
-              <circle cx={1} cy={1} r={1} fill="rgba(0,0,0,0.12)" />
+              <circle cx={1} cy={1} r={1} fill={darkBoard ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.12)"} />
             </pattern>
           </defs>
           <rect className="no-export" width="100%" height="100%" fill="url(#dots)" />
           <g id="world" transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
             {connectors.map((c) => {
               const s = objects[c.source_id] as ShapeObject | undefined, t = objects[c.target_id] as ShapeObject | undefined;
-              return s && t ? <Connector key={c.id} c={c} source={s} target={t} selected={c.id === selected} /> : null;
+              return s && t ? <Connector key={c.id} c={c} source={s} target={t} selected={c.id === selected} darkBoard={darkBoard} /> : null;
             })}
             {shapes.map((o) => (
               <Shape key={o.id} o={o} selected={o.id === selected} editing={o.id === editing} readOnly={readOnly} darkBoard={darkBoard}
@@ -765,7 +812,7 @@ export default function Canvas({ workspace, initial, readOnly, me, isOwner, init
                 onTextStyle={(patch) => styleShape(o.id, patch)} />
             ))}
             {/* Free lines and arrows sit on top: they point at things. */}
-            {lines.map((l) => <Line key={l.id} l={l} selected={l.id === selected} readOnly={readOnly} />)}
+            {lines.map((l) => <Line key={l.id} l={l} selected={l.id === selected} readOnly={readOnly} darkBoard={darkBoard} />)}
             {connect && connectSource && (() => {
               const s = anchorPoint(connectSource, connect.anchor);
               return <line className="no-export" x1={s.x} y1={s.y} x2={connect.to.x} y2={connect.to.y} stroke={PRIMARY} strokeWidth={2} strokeDasharray="6 4" pointerEvents="none" />;
