@@ -1,18 +1,152 @@
 @import "tailwindcss";
 
+/* Light and dark themes. <html data-theme> holds the theme (set before the first paint by the
+   script in the root layout). The colours below switch with it, so most components need no
+   dark: classes: bg-tab, border-tab-border and the neutral greys all follow the theme.
+   An element can pin its own theme with data-theme, e.g. the drawing board, which keeps the
+   board's colours whatever the viewer's theme. dark: classes follow <html> only, so keep them
+   out of pinned areas. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --scaffold: #f8f7fc;
+  --tab: #ffffff;
+  --tab-border: #e4e0f0;
+  --ink: #171717;
+  --jelly-line: #8b5cf6;
+  --danger: #dc2626;
+  --danger-ink: #b91c1c;
+  --danger-soft: #fef2f2;
+  --warn-ink: #92400e;
+  --warn-soft: #fffbeb;
+  /* the sign-in page's "How JellyFlow works" panel */
+  --panel: #f3effe;
+  --panel-glow-a: rgb(139 92 246 / 0.2);
+  --panel-glow-b: rgb(217 70 239 / 0.12);
+  --panel-dots: rgb(91 33 182 / 0.25);
+  /* the default board (see boardColor in lib/canvas.ts) and lines drawn on it */
+  --board: #ffffff;
+  --board-dots: rgb(0 0 0 / 0.12);
+  --board-ink: #2a2438;
+  /* Tailwind's own neutrals, restated so a light area inside a dark page gets them back. */
+  --color-neutral-50: oklch(98.5% 0 none);
+  --color-neutral-100: oklch(97% 0 none);
+  --color-neutral-200: oklch(92.2% 0 none);
+  --color-neutral-300: oklch(87% 0 none);
+  --color-neutral-400: oklch(70.8% 0 none);
+  --color-neutral-500: oklch(55.6% 0 none);
+  --color-neutral-600: oklch(43.9% 0 none);
+  --color-neutral-700: oklch(37.1% 0 none);
+  --color-neutral-800: oklch(26.9% 0 none);
+  --color-neutral-900: oklch(20.5% 0 none);
+  --color-neutral-950: oklch(14.5% 0 none);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --scaffold: #0f0c18;
+  --tab: #181325;
+  --tab-border: #2d2640;
+  --ink: #ece9f3;
+  --jelly-line: #a78bfa;
+  --danger: #f87171;
+  --danger-ink: #fca5a5;
+  --danger-soft: rgb(248 113 113 / 0.12);
+  --warn-ink: #fcd34d;
+  --warn-soft: rgb(251 191 36 / 0.12);
+  --panel: #1a0f33;
+  --panel-glow-a: rgb(139 92 246 / 0.45);
+  --panel-glow-b: rgb(217 70 239 / 0.28);
+  --panel-dots: rgb(255 255 255 / 0.22);
+  --board: #13111a;
+  --board-dots: rgb(255 255 255 / 0.14);
+  --board-ink: #e5e0ef;
+  /* The neutral scale turned over, with a violet tint: 50 is the darkest, 950 the lightest. */
+  --color-neutral-50: #201a2e;
+  --color-neutral-100: #272038;
+  --color-neutral-200: #362e4a;
+  --color-neutral-300: #4b4363;
+  --color-neutral-400: #847c9d;
+  --color-neutral-500: #a39cba;
+  --color-neutral-600: #bcb5cf;
+  --color-neutral-700: #d2cce1;
+  --color-neutral-800: #e5e0ef;
+  --color-neutral-900: #f3f0f9;
+  --color-neutral-950: #faf8fd;
+}
+
+[data-theme] {
+  color: var(--ink);
+}
+
 /* JellyFlow brand */
 @theme inline {
   --color-primary: #8b5cf6;
-  --color-scaffold: #f8f7fc;
-  --color-tab: #ffffff;
-  --color-tab-border: #e4e0f0;
+  --color-scaffold: var(--scaffold);
+  --color-tab: var(--tab);
+  --color-tab-border: var(--tab-border);
+  --color-danger: var(--danger);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn-ink: var(--warn-ink);
+  --color-warn-soft: var(--warn-soft);
+  --color-panel: var(--panel);
+  --color-board: var(--board);
   --font-sans: var(--font-brand), system-ui, sans-serif;
 }
 
 body {
-  background: var(--color-scaffold);
-  color: #171717;
+  background: var(--scaffold);
+  color: var(--ink);
   font-family: var(--font-sans);
+}
+
+/* Keyboard focus in the brand colour. In the base layer, so outline-none utilities still win. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* The AI copilot's jellyfish (JellyIcon) swims while the AI is working. */
+@keyframes jelly-bob {
+  50% { transform: translateY(-7%); }
+}
+@keyframes jelly-pulse {
+  50% { transform: scale(1.07, 0.9); }
+}
+@keyframes jelly-sway {
+  50% { transform: skewX(8deg) scaleY(0.93); }
+}
+.jelly-swim {
+  animation: jelly-bob 1.4s ease-in-out infinite;
+}
+.jelly-swim .jelly-bell {
+  animation: jelly-pulse 1.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.jelly-swim .jelly-tentacles {
+  animation: jelly-sway 1.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+}
+
+/* Text caret in the sign-in page demo. */
+@keyframes caret {
+  50% { opacity: 0; }
+}
+.caret {
+  animation: caret 1s steps(1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jelly-swim, .jelly-swim *, .caret {
+    animation: none !important;
+  }
 }
 
 @utility btn {
@@ -22,8 +156,8 @@ body {
   @apply btn bg-primary text-white hover:brightness-110;
 }
 @utility btn-outline {
-  @apply btn border border-tab-border bg-white hover:bg-neutral-50;
+  @apply btn border border-tab-border bg-tab hover:bg-neutral-50;
 }
 @utility input {
-  @apply w-full rounded-lg border border-tab-border bg-white px-3 py-2 outline-none focus:border-primary;
+  @apply w-full rounded-lg border border-tab-border bg-tab px-3 py-2 outline-none focus:border-primary;
 }
