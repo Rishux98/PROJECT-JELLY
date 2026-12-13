@@ -11,13 +11,13 @@ export type FlowSpec = { title: string; language: "hi" | "en"; summary: string; 
 
 export const MAX_NODES = 40;
 
-const clip = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
+export const clip = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 const KIND_ALIASES: Record<string, FlowKind> = {
   terminal: "start", terminator: "start", begin: "start", stop: "end", finish: "end",
   step: "process", action: "process", task: "process", question: "decision", condition: "decision", branch: "decision",
   input: "io", output: "io", inputoutput: "io", database: "data", storage: "data", db: "data", comment: "note",
 };
-const toKind = (v: unknown): FlowKind => {
+export const toKind = (v: unknown): FlowKind => {
   const k = String(v ?? "").toLowerCase().replace(/[^a-z]/g, "");
   return (FLOW_KINDS as readonly string[]).includes(k) ? (k as FlowKind) : KIND_ALIASES[k] ?? "process";
 };
@@ -71,9 +71,10 @@ const SIZE: Record<FlowKind, [number, number]> = {
 const COLOR: Record<FlowKind, string> = {
   start: "#B9F5CC", end: "#FFC4BC", process: "#B3D4FC", decision: "#FAD7A0", io: "#D4B6F5", data: "#B9E8FF", note: "#FDF3B0",
 };
-const COL_GAP = 80, ROW_GAP = 90, LOOP_GAP = 36;
+export const COL_GAP = 80, ROW_GAP = 90;
+const LOOP_GAP = 36;
 
-function shapeFor(n: FlowNode, r: Rect): ShapeObject {
+export function shapeFor(n: FlowNode, r: Rect): ShapeObject {
   const base = { id: crypto.randomUUID(), color: hexToArgb(COLOR[n.kind]), text_delta: textToDelta(n.label), ai: true };
   if (n.kind === "start" || n.kind === "end")
     return { ...base, object_type: "circle", center: { x: r.x + r.w / 2, y: r.y + r.h / 2 }, radius: r.w / 2 };
@@ -82,7 +83,7 @@ function shapeFor(n: FlowNode, r: Rect): ShapeObject {
 }
 
 // Long labels get wider boxes so the text still fits on two or three lines.
-function sizeFor(n: FlowNode): [number, number] {
+export function sizeFor(n: FlowNode): [number, number] {
   const [w, h] = SIZE[n.kind];
   if (n.kind === "start" || n.kind === "end") { const d = Math.min(160, Math.max(w, 60 + n.label.length * 4)); return [d, d]; }
   return [Math.min(280, Math.max(w, n.label.length * 6.5 + (n.kind === "decision" ? 60 : 0))), h];

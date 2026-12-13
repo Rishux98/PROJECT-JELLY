@@ -2,6 +2,11 @@
 
 import { useState } from "react";
 import {
+  AArrowDown, AArrowUp, ArrowLeft, ArrowRight, Bold, ChevronDown, Copy, FlipHorizontal2, FlipVertical2, Hand, Italic, MousePointer2,
+  MoveUpRight, RotateCw, Slash, StickyNote, Strikethrough, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Type, Underline,
+  type LucideIcon,
+} from "lucide-react";
+import {
   DEFAULT_FONT_SIZE, hexToArgb, isShape, PALETTE, TERTIARY,
   type CanvasObject, type ConnectionType, type FontFamily, type ShapeObject, type ShapeType,
 } from "@/lib/canvas";
@@ -46,25 +51,16 @@ const SHAPES: Tool[] = [
 export const TOOLS = [...BASIC, ...SHAPES];
 export const toolById = (id: string) => TOOLS.find((t) => t.id === id) ?? BASIC[0];
 
+// The basic tools use icons; the shape gallery draws each shape's own outline, so the button
+// shows exactly what the tool draws (no icon set has Paint's parallelogram or block arrows).
+const TOOL_ICONS: Record<string, LucideIcon> = {
+  pointer: MousePointer2, hand: Hand, text_box: Type, sticky_note: StickyNote, line: Slash, arrow: MoveUpRight,
+};
+
 function ToolIcon({ t }: { t: Tool }) {
-  if (t.type && t.type !== "text_box" && t.type !== "sticky_note") return <ShapeIcon type={t.type} rotation={t.rotation} />;
-  const glyph: Record<string, React.ReactNode> = {
-    pointer: "↖", hand: "✋", text_box: <span className="font-serif text-base font-bold">T</span>,
-    sticky_note: (
-      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-        <path d="M5 4 H19 V14 L14 19 H5 Z" fill="#FDE68A" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
-        <path d="M19 14 H14 V19" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
-      </svg>
-    ),
-    line: <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true"><path d="M4 19 L20 5" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" /></svg>,
-    arrow: (
-      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-        <path d="M4 19 L17 7" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" />
-        <path d="M20 4 L19 12 L12 5 Z" fill="currentColor" />
-      </svg>
-    ),
-  };
-  return <>{glyph[t.id]}</>;
+  const Icon = TOOL_ICONS[t.id];
+  if (Icon) return <Icon size={18} />;
+  return t.type ? <ShapeIcon type={t.type} rotation={t.rotation} /> : null;
 }
 
 export function ToolPalette({ mode, onMode }: {
@@ -101,7 +97,7 @@ function Popover({ button, title, width = "w-52", children }: {
     <div className="relative">
       <button onClick={() => setOpen(!open)} aria-expanded={open} title={title}
         className="flex items-center gap-1.5 rounded-lg border border-tab-border px-2 py-1 text-xs hover:bg-neutral-50">
-        {button} ▾
+        {button}<ChevronDown size={12} className="text-neutral-400" />
       </button>
       {open && <>
         <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
@@ -157,7 +153,7 @@ const small = "rounded border border-tab-border px-1 py-1 text-xs";
 function StyleSelect({ value, onChange }: { value: ConnectionType; onChange: (v: ConnectionType) => void }) {
   return (
     <select className={small} value={value} aria-label="Line style" onChange={(e) => onChange(e.target.value as ConnectionType)}>
-      <option value="solid">━ Solid</option><option value="dashed">┅ Dashed</option><option value="dotted">┈ Dotted</option>
+      <option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option>
     </select>
   );
 }
@@ -170,7 +166,7 @@ export function SelectionToolbox({ sel, onPatch, onRotate, onFlip, onDuplicate, 
   onDuplicate: () => void;
   onDelete: () => void;
 }) {
-  const icon = "rounded px-2 py-1 text-sm hover:bg-neutral-100";
+  const icon = "flex h-7 w-7 items-center justify-center rounded hover:bg-neutral-100";
   return (
     <div className="absolute top-4 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-tab-border bg-tab p-2 shadow-sm">
     <div className="flex flex-wrap items-center justify-center gap-2">
@@ -184,9 +180,9 @@ export function SelectionToolbox({ sel, onPatch, onRotate, onFlip, onDuplicate, 
         {sel.object_type === "line" && (
           <span className="flex overflow-hidden rounded border border-tab-border text-xs" role="group" aria-label="Arrowheads">
             <button className={`px-2 py-1 ${sel.arrow_start ? "bg-primary/15 text-primary" : ""}`} aria-pressed={!!sel.arrow_start}
-              title="Arrowhead at the start" onClick={() => onPatch({ arrow_start: !sel.arrow_start })}>◀</button>
+              title="Arrowhead at the start" aria-label="Arrowhead at the start" onClick={() => onPatch({ arrow_start: !sel.arrow_start })}><ArrowLeft size={14} /></button>
             <button className={`border-l border-tab-border px-2 py-1 ${sel.arrow_end ? "bg-primary/15 text-primary" : ""}`} aria-pressed={!!sel.arrow_end}
-              title="Arrowhead at the end" onClick={() => onPatch({ arrow_end: !sel.arrow_end })}>▶</button>
+              title="Arrowhead at the end" aria-label="Arrowhead at the end" onClick={() => onPatch({ arrow_end: !sel.arrow_end })}><ArrowRight size={14} /></button>
           </span>
         )}
         <input key={sel.id} className="w-24 rounded border border-tab-border px-2 py-1 text-xs" placeholder="Label" aria-label="Line label"
@@ -195,8 +191,8 @@ export function SelectionToolbox({ sel, onPatch, onRotate, onFlip, onDuplicate, 
           onBlur={(e) => { const label = e.target.value.trim(); if (label !== (sel.label ?? "")) onPatch({ label: label || undefined }); }} />
       </> : <ShapeControls o={sel} onPatch={onPatch} onRotate={onRotate} onFlip={onFlip} />}
       <Divider />
-      {sel.object_type !== "connector" && <button className={icon} onClick={onDuplicate} title="Duplicate (Ctrl+D)">⧉</button>}
-      <button className="rounded px-2 py-1 text-sm text-red-600 hover:bg-red-50" onClick={onDelete}>Delete</button>
+      {sel.object_type !== "connector" && <button className={icon} onClick={onDuplicate} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Copy size={16} /></button>}
+      <button className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm text-red-600 hover:bg-red-50" onClick={onDelete}><Trash2 size={15} />Delete</button>
     </div>
     {isShape(sel) && hasTextOptions(sel) && <TextControls o={sel} onPatch={onPatch} />}
     </div>
@@ -214,20 +210,13 @@ export function TextToolbar({ o, onPatch }: { o: ShapeObject; onPatch: (patch: R
   );
 }
 
-const AlignIcon = ({ side }: { side: "left" | "center" | "right" }) => {
-  const x = (w: number) => (side === "left" ? 4 : side === "right" ? 20 - w : 12 - w / 2);
-  return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
-      {[16, 10, 14, 8].map((w, i) => <rect key={i} x={x(w)} y={5 + i * 4} width={w} height={1.8} rx={0.9} fill="currentColor" />)}
-    </svg>
-  );
-};
+const ALIGN_ICONS = { left: TextAlignStart, center: TextAlignCenter, right: TextAlignEnd };
 
 function TextControls({ o, onPatch, editing = false }: { o: ShapeObject; onPatch: (patch: Record<string, unknown>) => void; editing?: boolean }) {
   const size = o.font_size ?? DEFAULT_FONT_SIZE, family = o.font_family ?? "sans", align = o.text_align ?? "center";
   const isText = o.object_type === "text_box";
-  const toggle = (on: boolean) => `h-7 min-w-7 rounded px-1.5 text-sm ${on ? "bg-primary/15 text-primary" : "hover:bg-neutral-100"}`;
-  const btn = "h-7 rounded px-1.5 text-xs hover:bg-neutral-100 disabled:opacity-40";
+  const toggle = (on: boolean) => `inline-flex h-7 min-w-7 items-center justify-center rounded px-1.5 ${on ? "bg-primary/15 text-primary" : "hover:bg-neutral-100"}`;
+  const btn = "inline-flex h-7 items-center rounded px-1.5 hover:bg-neutral-100 disabled:opacity-40";
   return (
     <div className="flex flex-wrap items-center justify-center gap-1.5" role="group" aria-label="Text">
       <Popover title="Font" width="w-40" button={<span style={{ fontFamily: FONTS[family].css }}>{FONTS[family].label}</span>}>
@@ -239,7 +228,7 @@ function TextControls({ o, onPatch, editing = false }: { o: ShapeObject; onPatch
       </Popover>
       <span className="flex items-center rounded-lg border border-tab-border">
         <button className={btn} title="Smaller text (Ctrl+Shift+<)" aria-label="Smaller text" disabled={size <= FONT_SIZES[0]}
-          onClick={() => onPatch({ font_size: stepSize(size, -1) })}>A<span className="text-[9px]">▼</span></button>
+          onClick={() => onPatch({ font_size: stepSize(size, -1) })}><AArrowDown size={16} /></button>
         <Popover title="Text size" width="w-20" button={<span className="tabular-nums">{size}</span>}>
           {(close) => (
             <div className="max-h-64 overflow-y-auto">
@@ -251,19 +240,22 @@ function TextControls({ o, onPatch, editing = false }: { o: ShapeObject; onPatch
           )}
         </Popover>
         <button className={btn} title="Bigger text (Ctrl+Shift+>)" aria-label="Bigger text" disabled={size >= FONT_SIZES[FONT_SIZES.length - 1]}
-          onClick={() => onPatch({ font_size: stepSize(size, 1) })}>A<span className="text-[9px]">▲</span></button>
+          onClick={() => onPatch({ font_size: stepSize(size, 1) })}><AArrowUp size={16} /></button>
       </span>
       <span className="flex items-center gap-0.5">
-        <button className={`${toggle(!!o.bold)} font-bold`} aria-pressed={!!o.bold} title="Bold (Ctrl+B)" onClick={() => onPatch({ bold: !o.bold })}>B</button>
-        <button className={`${toggle(!!o.italic)} font-serif italic`} aria-pressed={!!o.italic} title="Italic (Ctrl+I)" onClick={() => onPatch({ italic: !o.italic })}>I</button>
-        <button className={`${toggle(!!o.underline)} underline`} aria-pressed={!!o.underline} title="Underline (Ctrl+U)" onClick={() => onPatch({ underline: !o.underline })}>U</button>
-        <button className={`${toggle(!!o.strike)} line-through`} aria-pressed={!!o.strike} title="Strikethrough" onClick={() => onPatch({ strike: !o.strike })}>S</button>
+        <button className={toggle(!!o.bold)} aria-pressed={!!o.bold} title="Bold (Ctrl+B)" aria-label="Bold" onClick={() => onPatch({ bold: !o.bold })}><Bold size={15} /></button>
+        <button className={toggle(!!o.italic)} aria-pressed={!!o.italic} title="Italic (Ctrl+I)" aria-label="Italic" onClick={() => onPatch({ italic: !o.italic })}><Italic size={15} /></button>
+        <button className={toggle(!!o.underline)} aria-pressed={!!o.underline} title="Underline (Ctrl+U)" aria-label="Underline" onClick={() => onPatch({ underline: !o.underline })}><Underline size={15} /></button>
+        <button className={toggle(!!o.strike)} aria-pressed={!!o.strike} title="Strikethrough" aria-label="Strikethrough" onClick={() => onPatch({ strike: !o.strike })}><Strikethrough size={15} /></button>
       </span>
       <span className="flex items-center gap-0.5">
-        {(["left", "center", "right"] as const).map((a) => (
-          <button key={a} className={toggle(align === a)} aria-pressed={align === a} title={`Align ${a}`}
-            onClick={() => onPatch({ text_align: a === "center" ? undefined : a })}><AlignIcon side={a} /></button>
-        ))}
+        {(["left", "center", "right"] as const).map((a) => {
+          const Icon = ALIGN_ICONS[a];
+          return (
+            <button key={a} className={toggle(align === a)} aria-pressed={align === a} title={`Align ${a}`} aria-label={`Align ${a}`}
+              onClick={() => onPatch({ text_align: a === "center" ? undefined : a })}><Icon size={15} /></button>
+          );
+        })}
       </span>
       {isText ? <>
         <ColorPicker label="Text" value={toHex(o.color)} custom={!editing} onPick={(c) => c && onPatch({ color: hexToArgb(c) })} />
@@ -280,7 +272,7 @@ function TextControls({ o, onPatch, editing = false }: { o: ShapeObject; onPatch
 function ShapeControls({ o, onPatch, onRotate, onFlip }: {
   o: ShapeObject; onPatch: (patch: Record<string, unknown>) => void; onRotate: () => void; onFlip: (horizontal: boolean) => void;
 }) {
-  const icon = "rounded px-2 py-1 text-sm hover:bg-neutral-100";
+  const icon = "flex h-7 w-7 items-center justify-center rounded hover:bg-neutral-100";
   if (o.object_type === "text_box") return null; // its colours are with the text controls
   if (o.object_type === "sticky_note")
     return <ColorPicker label="Colour" value={toHex(o.color)} colors={[...TERTIARY, "#FDF3B0", "#FFFFFF"]} onPick={(c) => c && onPatch({ color: hexToArgb(c) })} />;
@@ -297,9 +289,9 @@ function ShapeControls({ o, onPatch, onRotate, onFlip }: {
     <StyleSelect value={o.stroke_style ?? "solid"} onChange={(v) => onPatch({ stroke_style: v })} />
     {o.object_type !== "circle" && <>
       <Divider />
-      <button className={icon} onClick={onRotate} title="Rotate 90° right">⟳</button>
-      <button className={icon} onClick={() => onFlip(true)} title="Flip horizontal">⇋</button>
-      <button className={icon} onClick={() => onFlip(false)} title="Flip vertical">⇵</button>
+      <button className={icon} onClick={onRotate} title="Rotate 90° right" aria-label="Rotate 90 degrees right"><RotateCw size={16} /></button>
+      <button className={icon} onClick={() => onFlip(true)} title="Flip horizontal" aria-label="Flip horizontal"><FlipHorizontal2 size={16} /></button>
+      <button className={icon} onClick={() => onFlip(false)} title="Flip vertical" aria-label="Flip vertical"><FlipVertical2 size={16} /></button>
     </>}
   </>;
 }

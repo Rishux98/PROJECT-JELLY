@@ -12,13 +12,16 @@ JellyFlow is a visual thinking tool to brainstorm, sketch and organize ideas on 
 - Undo/redo, zoom and pan, background color, export to JSON or SVG
 - Live sync between open tabs over Supabase Realtime broadcast
 - **AI board copilot:** type "map a signup flow" and a model draws the whole flowchart as normal, editable shapes, with an on-screen daily spend cap
+- **Change the board by text or voice:** "add an OTP step after login" becomes add / relabel / remove / connect operations on the existing shapes; the rest of the flow moves down to make room, and one Ctrl+Z undoes it
+- **Explain this board:** the copilot walks through the flowchart in a few sentences and reads it aloud
+- **Flowchart from a GitHub repository:** paste a public repo link and the copilot draws how the code works, each box labelled with its real file path (the approach of [GitDiagram](https://github.com/ahmedkhaleel2004/gitdiagram), MIT)
 - **Voice to flowchart:** describe a process out loud in Hindi or English; Gnani transcribes it, the model draws it, and Gnani reads a summary back
 - Labels on connectors (e.g. Yes / No out of a decision)
 - Guided tour on first visit to the dashboard and to a board, replayable from the **?** button
 
 ## Stack
 
-Next.js 16 (App Router, Server Actions, `proxy.ts`), React 19, TypeScript, Tailwind CSS 4, Firebase Auth, Supabase (Postgres, Storage, Realtime), Prune and Featherless (models), Gnani (speech).
+Next.js 16 (App Router, Server Actions, `proxy.ts`), React 19, TypeScript, Tailwind CSS 4, lucide-react icons, Firebase Auth, Supabase (Postgres, Storage, Realtime), Prune and Featherless (models), Gnani (speech).
 
 One monolith, no separate backend:
 - **Auth:** Firebase signs the user in the browser. The server swaps the ID token for an httpOnly session cookie (`firebase-admin`), and every page and server action verifies that cookie.
@@ -38,6 +41,11 @@ src/lib/canvas.ts                canvas object model, colors, geometry
 src/lib/project-file.ts          import/export format (+ .test.ts)
 src/lib/supabase/                server (service role) and browser (realtime) clients
 src/lib/ai/flow.ts               model JSON -> validated graph -> laid-out shapes (+ .test.ts)
+src/lib/ai/edit.ts               board -> compact graph for the model; model edit ops -> validated changes (+ .test.ts)
+src/lib/ai/repo.ts               GitHub link parsing, file-tree digest for the model, path checks (+ .test.ts)
+src/lib/ai/prompts.ts            the copilot's instructions to the model (draw, change, explain, repo)
+src/lib/github.ts                reads a public GitHub repository (details, tree, README, manifest)
+scripts/ai-smoke.mts             live check of all four copilot actions against the real model
 src/lib/ai/llm.ts, usage.ts      Prune / Featherless calls, receipts, per-user daily spend cap
 src/lib/voice/                   Gnani speech-to-text / text-to-speech, browser WAV recorder
 src/app/api/voice/               transcribe and speak route handlers
@@ -58,13 +66,15 @@ src/app/workspace/[workspace_id] canvas editor, save actions, AI copilot panel
    - **Prune:** sign up at <https://www.withprune.com/hackodisha>, save a provider key (OpenAI, Anthropic, Gemini or OpenRouter) under Connect -> Providers, create a key under Connect -> API Keys, and set `PRUNE_API_KEY` (and `PRUNE_MODEL` to a model that provider serves).
    - **Featherless:** create an API key at <https://featherless.ai> and set `FEATHERLESS_API_KEY`. With both set, the panel lets you pick the model.
    - **Gnani:** create a key at <https://app.gnani.ai/voice> and set `GNANI_API_KEY` to turn on the mic button and read-aloud.
+   - **GitHub:** optional `GITHUB_TOKEN` (fine-grained, public repositories read-only) raises the repo-mapping limit from 60 to 5,000 GitHub requests an hour.
    - Re-run `supabase/schema.sql` to add the `ai_usage` table, so spend is remembered across restarts.
 5. Run:
 
 ```bash
 npm install
 npm run dev     # http://localhost:3000
-npm test        # import/export self-check
+npm test        # self-checks: import/export, flowchart layout, board edits, repo digest
+npm run smoke:ai  # live check of the copilot against the real model (costs a fraction of a cent)
 npm run build
 ```
 
@@ -77,4 +87,6 @@ Work for the hackathon starts after commit `6c507af` (the last commit of the exi
 - Automatic flowchart layout: main path down the middle, branches to the side, loops around the outside
 - Connector labels, cleaner connector routing, first-visit guided tours
 - Fix: one browser Supabase client per tab
+- Copilot changes an existing board, explains it aloud, and maps a public GitHub repository into a flowchart
+- Copilot panel redesign; lucide-react icons in place of emoji across the app
 

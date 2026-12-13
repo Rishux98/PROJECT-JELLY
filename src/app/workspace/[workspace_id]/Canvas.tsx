@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Minus, Plus, Redo2, Sparkles, Undo2 } from "lucide-react";
 import {
   labelBox, ANCHORS, anchorPoint, bounds, boxFrom, createConnector, createLine, createShape, deltaToText, duplicate, fitText, flip, hexToArgb,
   isShape, objectBounds, PRIMARY, rotate90, snap45, textOn, textToDelta, translate, withBounds,
@@ -33,10 +34,10 @@ const TOUR: TourStep[] = [
   { target: "tools", title: "Draw like in Paint", body: <>Pick a shape, line or arrow (or press its key: R, C, D, L, A, T, N…) and drag on the canvas to draw it at any size. Hold Shift for a perfect square, circle or straight line. A single click drops a ready-made one. Double-click a shape to type in it.</> },
   { title: "Style and arrange", body: "Select a shape to change its fill, outline, size and style, rotate or flip it, or duplicate it. Drag a handle to resize (Shift keeps proportions), Ctrl+drag to copy, and Ctrl+C / Ctrl+V works between boards." },
   { title: "Connect them", body: "Drag from one of a selected shape's purple dots onto another shape for a connector that follows the shapes. Use the Arrow tool for free arrows that point at anything." },
-  { target: "copilot", title: "Let AI draw it", body: <>Describe a process, or press 🎙 and say it in Hindi or English, and the copilot draws the whole flowchart. It reads a short summary back to you, and a meter shows today&apos;s AI spend.</> },
-  { target: "history", title: "Undo anything", body: "AI drawings too: Ctrl+Z takes a whole generated flowchart off in one step." },
+  { target: "copilot", title: "Let AI draw it", body: <>Describe a process, or press the microphone and say it in Hindi or English, and the copilot draws the whole flowchart. It can also change the board (&quot;add an OTP step after login&quot;), explain it aloud, or map a GitHub repository, and a meter shows today&apos;s AI spend.</> },
+  { target: "history", title: "Undo anything", body: "AI work too: Ctrl+Z takes back a whole generated flowchart or copilot change in one step." },
   { target: "export", title: "Take it with you", body: "Download the board as a PNG or JPEG picture, an SVG for slides, or a JellyFlow file to import again later." },
-  { target: "help", title: "Replay any time", body: "Open this tour again from the ? button." },
+  { target: "help", title: "Replay any time", body: "Open this tour again from the help button." },
 ];
 const BACKGROUNDS = ["#FFFFFF", "#F8F8F8", "#FFF7ED", "#F0FDF4", "#EFF6FF", "#FAF5FF", "#1E1E1E"];
 const CLIP = "jellyflow/objects"; // marker for our own objects on the clipboard
@@ -524,6 +525,15 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
     fitTo(b);
   }
 
+  // A copilot change to the board: one commit, so a single Ctrl+Z takes it back.
+  function applyEdit(upsert: CanvasObject[], remove: string[], b: Rect | null) {
+    const before = objectsRef.current, after = { ...before, ...Object.fromEntries(upsert.map((o) => [o.id, o])) };
+    for (const id of remove) delete after[id];
+    commit(before, after);
+    if (selected && !after[selected]) setSelected(null);
+    if (b) fitTo(b);
+  }
+
   // --- workspace settings ---
   async function saveWorkspace(patch: { name?: string; backgroundColor?: string }) {
     try {
@@ -592,11 +602,11 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
         <span className="text-xs text-neutral-400">{status}</span>
         <div className="ml-auto flex items-center gap-2">
           {!readOnly && <>
-            <button data-tour="copilot" className={`px-3 py-1 ${copilot ? "btn-primary" : "btn-outline border-primary/40 text-primary"}`}
-              onClick={() => setCopilot(!copilot)} aria-pressed={copilot}>✨ AI copilot</button>
+            <button data-tour="copilot" className={`inline-flex items-center gap-1.5 px-3 py-1 ${copilot ? "btn-primary" : "btn-outline border-primary/40 text-primary"}`}
+              onClick={() => setCopilot(!copilot)} aria-pressed={copilot}><Sparkles size={15} />AI copilot</button>
             <span data-tour="history" className="flex gap-2">
-              <button className="btn-outline px-3 py-1" onClick={undo} disabled={!hist.past} aria-label="Undo">↶</button>
-              <button className="btn-outline px-3 py-1" onClick={redo} disabled={!hist.future} aria-label="Redo">↷</button>
+              <button className="btn-outline px-2.5 py-1.5" onClick={undo} disabled={!hist.past} aria-label="Undo" title="Undo (Ctrl+Z)"><Undo2 size={16} /></button>
+              <button className="btn-outline px-2.5 py-1.5" onClick={redo} disabled={!hist.future} aria-label="Redo" title="Redo (Ctrl+Y)"><Redo2 size={16} /></button>
             </span>
             <label className="flex items-center gap-1 text-sm">Background
               <select className="rounded border border-tab-border px-1 py-1" value={bg} onChange={(e) => {
@@ -608,7 +618,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
             </label>
           </>}
           <div data-tour="export" className="relative">
-            <button className="btn-primary px-3 py-1" aria-expanded={downloadMenu} onClick={() => setDownloadMenu(!downloadMenu)}>Download ▾</button>
+            <button className="btn-primary inline-flex items-center gap-1 px-3 py-1" aria-expanded={downloadMenu} onClick={() => setDownloadMenu(!downloadMenu)}>Download<ChevronDown size={15} /></button>
             {downloadMenu && <>
               <div className="fixed inset-0 z-20" onClick={() => setDownloadMenu(false)} />
               <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-60 rounded-xl border border-tab-border bg-white py-1 shadow-lg">
@@ -641,7 +651,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
         )}
 
         {copilot && !readOnly && (
-          <Copilot workspaceId={workspace.id} origin={drawOrigin} onDraw={addDrawing} onClose={() => setCopilot(false)} />
+          <Copilot workspaceId={workspace.id} origin={drawOrigin} onDraw={addDrawing} onEdit={applyEdit} onClose={() => setCopilot(false)} />
         )}
 
         {(editing || mode !== "pointer") && (
@@ -654,7 +664,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
 
         {/* zoom controls */}
         <div className="absolute right-4 bottom-4 z-10 flex items-center gap-1 rounded-xl border border-tab-border bg-tab p-1 shadow-sm">
-          <button className="px-2" onClick={() => zoomCenter(0.8)} aria-label="Zoom out" title="Zoom out (Ctrl -)">−</button>
+          <button className="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100" onClick={() => zoomCenter(0.8)} aria-label="Zoom out" title="Zoom out (Ctrl -)"><Minus size={16} /></button>
           <span className="relative flex items-center">
             {/* Type a size and press Enter, like Paint's zoom box. */}
             <input aria-label="Zoom, in percent" title="Type a zoom level (10 to 400) and press Enter"
@@ -669,7 +679,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
                 if (e.key === "Escape") { setZoomText(null); requestAnimationFrame(() => (e.target as HTMLInputElement).blur()); }
               }} />
             <span className="text-sm">%</span>
-            <button className="px-1 text-xs text-neutral-500" aria-label="Zoom presets" aria-expanded={zoomMenu} onClick={() => setZoomMenu(!zoomMenu)}>▾</button>
+            <button className="flex h-7 w-5 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100" aria-label="Zoom presets" aria-expanded={zoomMenu} onClick={() => setZoomMenu(!zoomMenu)}><ChevronUp size={14} /></button>
             {zoomMenu && <>
               <div className="fixed inset-0 z-20" onClick={() => setZoomMenu(false)} />
               <div role="menu" className="absolute right-0 bottom-full z-30 mb-2 w-36 rounded-xl border border-tab-border bg-white py-1 text-sm shadow-lg">
@@ -682,7 +692,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
               </div>
             </>}
           </span>
-          <button className="px-2" onClick={() => zoomCenter(1.2)} aria-label="Zoom in" title="Zoom in (Ctrl +)">+</button>
+          <button className="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100" onClick={() => zoomCenter(1.2)} aria-label="Zoom in" title="Zoom in (Ctrl +)"><Plus size={16} /></button>
         </div>
 
         <svg
