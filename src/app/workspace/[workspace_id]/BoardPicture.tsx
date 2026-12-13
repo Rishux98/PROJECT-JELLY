@@ -43,12 +43,12 @@ export const BoardPicture = forwardRef<SVGSVGElement, { objects: CanvasObject[];
         <BoardDefs />
         {objects.filter((o): o is ConnectorObject => o.object_type === "connector").map((c) => {
           const s = byId[c.source_id], t = byId[c.target_id];
-          return isShape(s) && isShape(t) ? <Connector key={c.id} c={c} source={s} target={t} selected={false} /> : null;
+          return isShape(s) && isShape(t) ? <Connector key={c.id} c={c} source={s} target={t} selected={false} darkBoard={darkBoard} /> : null;
         })}
         {objects.filter(isShape).map((o) => (
           <Shape key={o.id} o={o} selected={false} editing={false} readOnly darkBoard={darkBoard} onTextDone={noop} onTextStyle={noop} />
         ))}
-        {objects.filter((o): o is LineObject => o.object_type === "line").map((l) => <Line key={l.id} l={l} selected={false} readOnly />)}
+        {objects.filter((o): o is LineObject => o.object_type === "line").map((l) => <Line key={l.id} l={l} selected={false} readOnly darkBoard={darkBoard} />)}
       </svg>
     );
   },

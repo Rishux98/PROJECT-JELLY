@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
-  AArrowDown, AArrowUp, ArrowLeft, ArrowRight, Bold, ChevronDown, Copy, FlipHorizontal2, FlipVertical2, Hand, Italic, MousePointer2,
+  AArrowDown, AArrowUp, ArrowLeft, ArrowRight, Bold, Check, ChevronDown, Copy, FlipHorizontal2, FlipVertical2, Hand, Italic, MousePointer2,
   MoveUpRight, RotateCw, Slash, StickyNote, Strikethrough, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Type, Underline,
   type LucideIcon,
 } from "lucide-react";
 import {
   DEFAULT_FONT_SIZE, hexToArgb, isShape, PALETTE, TERTIARY,
-  type CanvasObject, type ConnectionType, type FontFamily, type ShapeObject, type ShapeType,
+  type CanvasObject, type ConnectionType, type FontFamily, type Rect, type ShapeObject, type ShapeType,
 } from "@/lib/canvas";
 import { ShapeIcon } from "./shapes";
 import { FONT_SIZES, FONTS, hasTextOptions, stepSize } from "./text-style";
@@ -77,7 +77,7 @@ export function ToolPalette({ mode, onMode }: {
     <nav data-tour="tools" aria-label="Tools"
       className="absolute top-4 left-4 z-10 flex max-h-[calc(100%-2rem)] flex-col gap-1 overflow-y-auto rounded-xl border border-tab-border bg-tab p-1.5 shadow-sm">
       <div className="grid grid-cols-3 gap-0.5">{BASIC.map(button)}</div>
-      <p className="mt-1 px-1 text-[10px] font-semibold tracking-wide text-neutral-400 uppercase">Shapes</p>
+      <p className="mt-1 px-1 text-[11px] font-medium text-neutral-400">Shapes</p>
       <div className="grid grid-cols-3 gap-0.5">{SHAPES.map(button)}</div>
     </nav>
   );
@@ -89,19 +89,20 @@ const toHex = (argb: number | string) =>
   `#${((typeof argb === "string" ? parseInt(argb, 16) : argb) & 0xffffff).toString(16).padStart(6, "0").toUpperCase()}`;
 
 // A button that opens a small panel below it; a click outside closes it.
-function Popover({ button, title, width = "w-52", children }: {
-  button: React.ReactNode; title: string; width?: string; children: (close: () => void) => React.ReactNode;
+function Popover({ button, title, width = "w-52", align = "left", size = "px-2 py-1 text-xs", children }: {
+  button: React.ReactNode; title: string; width?: string; align?: "left" | "right"; size?: string;
+  children: (close: () => void) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
       <button onClick={() => setOpen(!open)} aria-expanded={open} title={title}
-        className="flex items-center gap-1.5 rounded-lg border border-tab-border px-2 py-1 text-xs hover:bg-neutral-50">
+        className={`flex items-center gap-1.5 rounded-lg border border-tab-border bg-white hover:bg-neutral-50 ${size}`}>
         {button}<ChevronDown size={12} className="text-neutral-400" />
       </button>
       {open && <>
         <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-        <div className={`absolute top-full left-0 z-30 mt-1 ${width} rounded-xl border border-tab-border bg-white p-2 shadow-lg`}>
+        <div className={`absolute top-full z-30 mt-1 ${align === "right" ? "right-0" : "left-0"} ${width} rounded-xl border border-tab-border bg-white p-2 shadow-lg`}>
           {children(() => setOpen(false))}
         </div>
       </>}
@@ -144,22 +145,71 @@ function ColorPicker({ label, value, colors = PALETTE, none, custom = true, onPi
   );
 }
 
+// Board colours, by name: people pick "Mint", not "#F0FDF4".
+const BACKGROUNDS = [
+  ["#FFFFFF", "White"], ["#F8F8F8", "Light grey"], ["#FFF7ED", "Cream"], ["#F0FDF4", "Mint"],
+  ["#EFF6FF", "Sky"], ["#FAF5FF", "Lavender"], ["#1E1E1E", "Dark"],
+] as const;
+
+export function BackgroundPicker({ value, onPick }: { value: string; onPick: (hex: string) => void }) {
+  return (
+    <Popover title="Board background" align="right" width="w-44" size="h-8 px-2.5 text-sm" button={<>
+      <span className="h-4 w-4 rounded border border-black/20" style={{ background: value }} />
+      <span className="hidden lg:inline">Background</span>
+    </>}>
+      {(close) => BACKGROUNDS.map(([hex, label]) => {
+        const on = hex === value.toUpperCase();
+        return (
+          <button key={hex} aria-pressed={on} onClick={() => { close(); if (!on) onPick(hex); }}
+            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-neutral-100">
+            <span className="h-4 w-4 rounded border border-black/20" style={{ background: hex }} />{label}
+            {on && <Check size={14} className="ml-auto text-primary" />}
+          </button>
+        );
+      })}
+    </Popover>
+  );
+}
+
 // --- selection toolbox -------------------------------------------------------------------------
+
+// The toolbars sit at the top of the board, or at the bottom while what they act on is under them.
+// avoid: the selection on screen; inset: room the copilot panel takes on the right (wide screens).
+function Dock({ avoid, inset = 0, children, ...rest }: { avoid: Rect | null; inset?: number } & React.HTMLAttributes<HTMLDivElement>) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [low, setLow] = useState(false);
+  const { x, y, w, h } = avoid ?? { x: NaN, y: NaN, w: NaN, h: NaN }; // NaN: nothing to keep clear of
+  useLayoutEffect(() => {
+    const el = ref.current, board = el?.parentElement;
+    if (!el || !board) return;
+    const r = el.getBoundingClientRect(), b = board.getBoundingClientRect(), left = r.left - b.left;
+    // Would the toolbar, with its top edge at `top`, cover the selection?
+    const covers = (top: number) => x < left + r.width && x + w > left && y < top + r.height && y + h > top;
+    setLow(covers(16) && !covers(b.height - 64 - r.height));
+  }, [x, y, w, h]);
+  return (
+    <div ref={ref} {...rest} style={{ "--inset": `${inset}px` } as React.CSSProperties}
+      className={`absolute left-1/2 z-10 max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-tab-border bg-tab p-2 shadow-sm lg:left-[calc(50%_-_var(--inset)/2)] lg:max-w-[calc(100%_-_2rem_-_var(--inset))] ${low ? "bottom-16" : "top-4"}`}>
+      {children}
+    </div>
+  );
+}
 
 const SIZES = [0.75, 1.5, 3, 5, 8];
 const Divider = () => <span className="h-6 w-px bg-tab-border" />;
-const small = "rounded border border-tab-border px-1 py-1 text-xs";
 
 function StyleSelect({ value, onChange }: { value: ConnectionType; onChange: (v: ConnectionType) => void }) {
   return (
-    <select className={small} value={value} aria-label="Line style" onChange={(e) => onChange(e.target.value as ConnectionType)}>
+    <select className="select" value={value} aria-label="Line style" onChange={(e) => onChange(e.target.value as ConnectionType)}>
       <option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option>
     </select>
   );
 }
 
-export function SelectionToolbox({ sel, onPatch, onRotate, onFlip, onDuplicate, onDelete }: {
+export function SelectionToolbox({ sel, avoid, inset, onPatch, onRotate, onFlip, onDuplicate, onDelete }: {
   sel: CanvasObject;
+  avoid: Rect | null;
+  inset: number;
   onPatch: (patch: Record<string, unknown>) => void;
   onRotate: () => void;
   onFlip: (horizontal: boolean) => void;
@@ -168,13 +218,14 @@ export function SelectionToolbox({ sel, onPatch, onRotate, onFlip, onDuplicate, 
 }) {
   const icon = "flex h-7 w-7 items-center justify-center rounded hover:bg-neutral-100";
   return (
-    <div className="absolute top-4 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-tab-border bg-tab p-2 shadow-sm">
+    <Dock avoid={avoid} inset={inset}>
+    <div className="flex flex-col items-center gap-2">
     <div className="flex flex-wrap items-center justify-center gap-2">
       {sel.object_type === "connector" || sel.object_type === "line" ? <>
         <ColorPicker label="Colour" value={toHex(sel.color)} onPick={(c) => c && onPatch({ color: `ff${c.slice(1)}` })} />
         <StyleSelect value={sel.connection_type} onChange={(v) => onPatch({ connection_type: v })} />
         <label className="flex items-center gap-1 text-xs text-neutral-600">Size
-          <input type="range" min={1} max={10} value={sel.thickness} aria-label="Thickness" className="w-20"
+          <input type="range" min={1} max={10} value={sel.thickness} aria-label="Thickness" className="w-20 accent-primary"
             onChange={(e) => onPatch({ thickness: Number(e.target.value) })} />
         </label>
         {sel.object_type === "line" && (
@@ -185,7 +236,7 @@ export function SelectionToolbox({ sel, onPatch, onRotate, onFlip, onDuplicate, 
               title="Arrowhead at the end" aria-label="Arrowhead at the end" onClick={() => onPatch({ arrow_end: !sel.arrow_end })}><ArrowRight size={14} /></button>
           </span>
         )}
-        <input key={sel.id} className="w-24 rounded border border-tab-border px-2 py-1 text-xs" placeholder="Label" aria-label="Line label"
+        <input key={sel.id} className="h-[26px] w-24 rounded-lg border border-tab-border px-2 text-xs outline-none focus:border-primary" placeholder="Label" aria-label="Line label"
           defaultValue={sel.label ?? ""} maxLength={30}
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
           onBlur={(e) => { const label = e.target.value.trim(); if (label !== (sel.label ?? "")) onPatch({ label: label || undefined }); }} />
@@ -196,17 +247,19 @@ export function SelectionToolbox({ sel, onPatch, onRotate, onFlip, onDuplicate, 
     </div>
     {isShape(sel) && hasTextOptions(sel) && <TextControls o={sel} onPatch={onPatch} />}
     </div>
+    </Dock>
   );
 }
 
 // Shown on its own while text is being typed. Its buttons don't take focus (mousedown is cancelled),
 // so the cursor stays in the text and the edit carries on.
-export function TextToolbar({ o, onPatch }: { o: ShapeObject; onPatch: (patch: Record<string, unknown>) => void }) {
+export function TextToolbar({ o, avoid, inset, onPatch }: {
+  o: ShapeObject; avoid: Rect | null; inset: number; onPatch: (patch: Record<string, unknown>) => void;
+}) {
   return (
-    <div className="absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-xl border border-tab-border bg-tab p-2 shadow-sm"
-      onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input, select")) e.preventDefault(); }}>
+    <Dock avoid={avoid} inset={inset} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input, select")) e.preventDefault(); }}>
       <TextControls o={o} onPatch={onPatch} editing />
-    </div>
+    </Dock>
   );
 }
 
@@ -282,7 +335,7 @@ function ShapeControls({ o, onPatch, onRotate, onFlip }: {
       onPick={(c) => onPatch(c ? { color: hexToArgb(c), fill: "solid" } : { fill: "none" })} />
     <ColorPicker label="Outline" value={width > 0 ? (o.stroke_color != null ? toHex(o.stroke_color) : "#404040") : null} none="No outline"
       onPick={(c) => onPatch(c ? { stroke_color: hexToArgb(c), stroke_width: width > 0 ? width : 2 } : { stroke_width: 0 })} />
-    <select className={small} aria-label="Outline size" value={SIZES.includes(width) ? width : 1.5}
+    <select className="select" aria-label="Outline size" value={SIZES.includes(width) ? width : 1.5}
       onChange={(e) => onPatch({ stroke_width: Number(e.target.value) })}>
       {SIZES.map((s) => <option key={s} value={s}>{s < 1 ? "Thin" : `${s} px`}</option>)}
     </select>
