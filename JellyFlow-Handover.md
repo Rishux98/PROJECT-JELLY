@@ -4,7 +4,7 @@
 
 **Written:** 12 December 2026, during HackOdisha 6.0
 
-**Updated:** 13 December 2026: copilot changes and explains boards, maps GitHub repositories, new panel design and icons. See section 11.
+**Updated:** 13 December 2026: copilot changes and explains boards, maps GitHub repositories, new panel design and icons, board polish. See section 11.
 
 **Code:** `github.com/SairajTripathy-0077/PROJECT-JELLY`, branch `main` (the hackathon branches are merged)
 
@@ -334,3 +334,12 @@ Checked live against `expressjs/express`, `pallets/flask`, `fastapi/full-stack-f
 - **Private repositories:** like GitDiagram, let a user paste a GitHub token that travels with one request and is never stored.
 - **Open the file:** store a repo box's path as a link on the shape, so a click opens it on GitHub.
 - **Map one folder or one pull request** instead of the whole repository.
+
+### 11.7 Board polish (13 Dec, later)
+
+- A board opens fitted to its content (never above 100%), not at the top-left corner.
+- The selection and text toolbars move to the bottom when they would cover what's selected, and keep clear of the copilot panel on wide screens (`Dock` in `toolbars.tsx`).
+- Dark boards: default black lines, connectors, text and outlines are drawn light, and the grid dots show (`inkCss` in `shapes.tsx`). Dashboard thumbnails and downloads match.
+- A new board shows a short "Start your board" card with a "Draw with AI" button.
+- Header: named background colours instead of hex codes, a "Saving… / Saved / Save failed" indicator, equal-height buttons, Download as a secondary button, and a layout that fits on phones.
+- Toolbox controls match the brand: a violet slider and one dropdown style (the `select` utility in `globals.css`).

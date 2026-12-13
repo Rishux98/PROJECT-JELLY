@@ -63,6 +63,13 @@ function outline(type: ShapeType, r: Rect, props: React.SVGProps<SVGElement>) {
 export const dash = (style: ConnectionType | undefined, width: number) =>
   style === "dashed" ? `${width * 3 + 4} ${width * 2 + 3}` : style === "dotted" ? `0.1 ${width * 2 + 2}` : undefined;
 
+// Black-ish ink (the default for lines, connectors and text) would vanish on a dark board, so it's drawn light there.
+function inkCss(argb: number | string, darkBoard: boolean) {
+  const n = typeof argb === "string" ? parseInt(argb, 16) : argb;
+  const blackish = ((n >> 16) & 255) < 64 && ((n >> 8) & 255) < 64 && (n & 255) < 64;
+  return darkBoard && blackish ? argbToCss((n >>> 24) * 0x1000000 + 0xe5e5e5) : argbToCss(argb);
+}
+
 export function Shape({ o, selected, editing, readOnly, darkBoard, onTextDone, onTextStyle }: {
   o: ShapeObject; selected: boolean; editing: boolean; readOnly: boolean; darkBoard: boolean;
   onTextDone: (text: string, height: number) => void;
@@ -72,7 +79,10 @@ export function Shape({ o, selected, editing, readOnly, darkBoard, onTextDone, o
   const isText = o.object_type === "text_box", top = o.object_type === "sticky_note", hollow = o.fill === "none";
   const text = deltaToText(o.text_delta);
   // A chosen text colour, else one that reads against the fill (or the board, with no fill).
-  const color = isText ? argbToCss(o.color) : o.text_color != null ? argbToCss(o.text_color)
+  // Text straight on the board (a text box without highlight, a shape without fill) follows the board.
+  const onBoard = isText ? o.text_bg == null : hollow;
+  const chosen = isText ? o.color : o.text_color;
+  const color = chosen != null ? (onBoard ? inkCss(chosen, darkBoard) : argbToCss(chosen))
     : hollow ? (darkBoard ? "#f5f5f5" : "#1a1a1a") : textOn(o.color);
   const style = { ...textCss(o), color };
   const { base, transform } = orientation(o);
@@ -89,7 +99,8 @@ export function Shape({ o, selected, editing, readOnly, darkBoard, onTextDone, o
       <g transform={transform}>
         {outline(o.object_type, base, {
           fill: hollow ? "transparent" : argbToCss(o.color),
-          stroke: sw > 0 ? (o.stroke_color != null ? argbToCss(o.stroke_color) : "rgba(0,0,0,0.25)") : "none",
+          stroke: sw <= 0 ? "none" : o.stroke_color != null ? (hollow ? inkCss(o.stroke_color, darkBoard) : argbToCss(o.stroke_color))
+            : darkBoard ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.25)",
           strokeWidth: sw, strokeDasharray: dash(o.stroke_style, sw), strokeLinecap: "round", strokeLinejoin: "round",
         })}
       </g>
@@ -183,7 +194,9 @@ function Handles({ o, r }: { o: ShapeObject; r: Rect }) {
 
 const DASH = { solid: undefined, dashed: "10 6", dotted: "2 5" };
 
-export function Connector({ c, source, target, selected }: { c: ConnectorObject; source: ShapeObject; target: ShapeObject; selected: boolean }) {
+export function Connector({ c, source, target, selected, darkBoard }: {
+  c: ConnectorObject; source: ShapeObject; target: ShapeObject; selected: boolean; darkBoard: boolean;
+}) {
   const points = connectorPoints(anchorPoint(source, c.source_alignment), c.source_alignment, anchorPoint(target, c.target_alignment), c.target_alignment, c.route_offset ?? 0);
   const d = points.map((p, i) => `${i ? "L" : "M"}${p.x},${p.y}`).join(" ");
   const label = c.label?.trim();
@@ -191,7 +204,7 @@ export function Connector({ c, source, target, selected }: { c: ConnectorObject;
   return (
     <g data-role="connector" data-id={c.id} style={{ cursor: "pointer" }}>
       <path d={d} fill="none" stroke="transparent" strokeWidth={14} />
-      <path d={d} fill="none" stroke={selected ? PRIMARY : argbToCss(c.color)} strokeWidth={c.thickness}
+      <path d={d} fill="none" stroke={selected ? PRIMARY : inkCss(c.color, darkBoard)} strokeWidth={c.thickness}
         strokeDasharray={DASH[c.connection_type]} strokeLinecap="round" strokeLinejoin="round" markerEnd="url(#arrow)" />
       {at && <Label at={at} text={label!} selected={selected} />}
     </g>
@@ -210,8 +223,8 @@ function Label({ at, text, selected }: { at: Point; text: string; selected: bool
 
 // Free line or arrow. Arrowheads are plain triangles in the line's colour, so they look the same
 // in every browser and in exported SVG.
-export function Line({ l, selected, readOnly }: { l: LineObject; selected: boolean; readOnly: boolean }) {
-  const t = l.thickness, color = argbToCss(l.color);
+export function Line({ l, selected, readOnly, darkBoard }: { l: LineObject; selected: boolean; readOnly: boolean; darkBoard: boolean }) {
+  const t = l.thickness, color = inkCss(l.color, darkBoard);
   const len = Math.hypot(l.end.x - l.start.x, l.end.y - l.start.y) || 1;
   const ux = (l.end.x - l.start.x) / len, uy = (l.end.y - l.start.y) / len;
   const head = Math.min(len * 0.45, 9 + t * 2.5), half = 4.5 + t * 1.5;
