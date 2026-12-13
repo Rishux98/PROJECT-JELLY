@@ -2,13 +2,13 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { SESSION_COOKIE } from "@/lib/auth";
+import { safeNext, SESSION_COOKIE } from "@/lib/auth";
 import { adminAuth } from "@/lib/firebase/admin";
 
 const FIVE_DAYS = 5 * 24 * 60 * 60;
 
 // Exchange a fresh Firebase ID token for an httpOnly session cookie.
-export async function createSession(idToken: string) {
+export async function createSession(idToken: string, next?: string) {
   try {
     const claims = await adminAuth().verifyIdToken(idToken);
     // Only mint sessions right after a real sign-in, as Firebase recommends.
@@ -23,7 +23,7 @@ export async function createSession(idToken: string) {
     const detail = process.env.NODE_ENV !== "production" && e instanceof Error ? ` (${e.message})` : "";
     return { error: `Could not sign in. Please try again.${detail}` };
   }
-  redirect("/dashboard");
+  redirect(safeNext(next));
 }
 
 export async function signout() {

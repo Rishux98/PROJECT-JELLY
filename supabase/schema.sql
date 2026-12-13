@@ -85,6 +85,44 @@ $$;
 revoke all on function public.add_ai_usage(text, date, numeric, integer) from public, anon, authenticated;
 grant execute on function public.add_ai_usage(text, date, numeric, integer) to service_role;
 
+-- Sharing: a join code per board, what the link does, and access requests waiting for the owner.
+-- link_access: 'restricted' (only people added), 'anyone' (the link joins as link_role),
+-- 'approval' (the link sends a request the owner approves).
+alter table public.workspace add column if not exists share_code text;
+alter table public.workspace add column if not exists link_access text not null default 'restricted';
+alter table public.workspace add column if not exists link_role text not null default 'viewer';
+alter table public.workspace drop constraint if exists workspace_link_access_check;
+alter table public.workspace add constraint workspace_link_access_check check (link_access in ('restricted', 'anyone', 'approval'));
+alter table public.workspace drop constraint if exists workspace_link_role_check;
+alter table public.workspace add constraint workspace_link_role_check check (link_role in ('viewer', 'editor'));
+create unique index if not exists workspace_share_code_idx on public.workspace(share_code);
+-- "Shared with me" looks boards up by member uid.
+create index if not exists workspace_editors_idx on public.workspace using gin("editorId");
+create index if not exists workspace_viewers_idx on public.workspace using gin("viewerId");
+
+create table if not exists public.join_request (
+  workspace_id uuid not null references public.workspace(id) on delete cascade,
+  uid text not null,
+  created_at timestamptz not null default now(),
+  primary key (workspace_id, uid)
+);
+create index if not exists join_request_uid_idx on public.join_request(uid);
+alter table public.join_request enable row level security;
+grant select, insert, update, delete on public.join_request to service_role;
+revoke all on public.join_request from anon, authenticated;
+
+-- Add, move or (p_role null) remove a member in one UPDATE, so two people joining at once
+-- can't overwrite each other's array change. The owner is never added as a member.
+create or replace function public.set_workspace_member(p_id uuid, p_uid text, p_role text)
+returns void language sql security definer set search_path = public as $$
+  update public.workspace set
+    "editorId" = case when p_role = 'editor' then array_append(array_remove("editorId", p_uid), p_uid) else array_remove("editorId", p_uid) end,
+    "viewerId" = case when p_role = 'viewer' then array_append(array_remove("viewerId", p_uid), p_uid) else array_remove("viewerId", p_uid) end
+  where id = p_id and owner <> p_uid;
+$$;
+revoke all on function public.set_workspace_member(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.set_workspace_member(uuid, text, text) to service_role;
+
 -- Profile pictures: public read through the bucket URL. Only the server uploads.
 insert into storage.buckets (id, name, public) values ('profile', 'profile', true)
 on conflict (id) do nothing;

@@ -381,4 +381,11 @@ export type WorkspaceRow = {
   viewerId: string[];
   "last edited": string | null;
   data: { backgroundColor?: string; isStarred?: boolean };
+  // Sharing (see supabase/schema.sql). Optional: rows from before the sharing columns, and exports.
+  share_code?: string | null;
+  link_access?: LinkAccess;
+  link_role?: Role;
 };
+
+export type Role = "viewer" | "editor";
+export type LinkAccess = "restricted" | "anyone" | "approval";

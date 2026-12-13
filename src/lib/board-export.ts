@@ -16,7 +16,9 @@ export function downloadBlob(filename: string, blob: Blob) {
 export const fileName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "-").trim() || "JellyFlow board";
 
 export function downloadProjectFile(workspace: WorkspaceRow, objects: CanvasObject[]) {
-  const json = JSON.stringify({ workspace, canvasObjects: objects }, null, 2);
+  // Who has access stays out of the file: it may be passed around. (undefined drops the key.)
+  const ws = { ...workspace, editorId: [], viewerId: [], share_code: undefined, link_access: undefined, link_role: undefined };
+  const json = JSON.stringify({ workspace: ws, canvasObjects: objects }, null, 2);
   downloadBlob(`${fileName(workspace.name)}.json`, new Blob([json], { type: "application/json" }));
 }
 
