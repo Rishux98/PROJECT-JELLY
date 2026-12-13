@@ -17,7 +17,7 @@ const message = (e: unknown) => {
   return code ? code.replace("auth/", "").replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase()) + "." : "Something went wrong.";
 };
 
-export default function AuthForm({ mode, urlError }: { mode: "login" | "signup"; urlError?: string }) {
+export default function AuthForm({ mode, urlError, next = "/dashboard" }: { mode: "login" | "signup"; urlError?: string; next?: string }) {
   const [error, setError] = useState(urlError ?? "");
   const [pending, setPending] = useState(false);
   const isSignup = mode === "signup";
@@ -30,7 +30,7 @@ export default function AuthForm({ mode, urlError }: { mode: "login" | "signup";
       const cred = await signIn(auth);
       const idToken = await cred.user.getIdToken(true);
       await signOut(auth); // the server session cookie takes over from here
-      const res = await createSession(idToken); // redirects to /dashboard on success
+      const res = await createSession(idToken, next); // redirects to `next` on success
       if (res?.error) setError(res.error);
     } catch (e) {
       if (e instanceof Error && "digest" in e) throw e; // let Next handle the redirect
@@ -78,7 +78,8 @@ export default function AuthForm({ mode, urlError }: { mode: "login" | "signup";
 
       <p className="text-center text-sm text-neutral-500">
         {isSignup ? "Already have an account? " : "Don't have an account? "}
-        <Link className="font-medium text-primary" href={isSignup ? "/login" : "/signup"}>{isSignup ? "Log in" : "Sign up"}</Link>
+        <Link className="font-medium text-primary"
+          href={`${isSignup ? "/login" : "/signup"}${next !== "/dashboard" ? `?next=${encodeURIComponent(next)}` : ""}`}>{isSignup ? "Log in" : "Sign up"}</Link>
       </p>
     </div>
   );

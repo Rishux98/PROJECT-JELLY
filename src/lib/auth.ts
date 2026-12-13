@@ -20,6 +20,11 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
   }
 });
 
+/** Where to go after signing in: a path on this site only (never "//host" or a full URL). */
+export function safeNext(next: unknown) {
+  return typeof next === "string" && /^\/(?![/\\])/.test(next) ? next : "/dashboard";
+}
+
 export async function requireUser() {
   const user = await getUser();
   if (!user) redirect("/login");
