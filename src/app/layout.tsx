@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
-import { Nunito } from "next/font/google";
+import { Caveat, Nunito } from "next/font/google";
 import "./globals.css";
 
 const nunito = Nunito({ variable: "--font-brand", subsets: ["latin"] });
+// Handwriting option for canvas text (sticky notes, annotations).
+const caveat = Caveat({ variable: "--font-hand", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "JellyFlow",
@@ -11,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${nunito.variable} h-full antialiased`}>
+    <html lang="en" className={`${nunito.variable} ${caveat.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );

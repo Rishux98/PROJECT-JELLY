@@ -38,6 +38,30 @@ export async function setStarred(id: string, isStarred: boolean) {
   done((await db().from("workspace").update({ data: { ...ws.data, isStarred } }).eq("id", id).eq("owner", uid)).error);
 }
 
+// A new project with the same board: every object gets a new id, connectors follow.
+export async function duplicateWorkspace(id: string) {
+  const { uid } = await requireUser();
+  const { data: ws } = await db().from("workspace").select("*").eq("id", id).eq("owner", uid).maybeSingle();
+  if (!ws) return { error: "Project not found." };
+  const { data: rows } = await db().from("canvas_objects").select("object").eq("workspace_id", id);
+  const copy = remapImport({ workspace: ws, canvasObjects: (rows ?? []).map((r) => r.object) }, () => crypto.randomUUID());
+  const { data, error } = await db()
+    .from("workspace")
+    .insert({ owner: uid, name: `${ws.name} (Copy)`.slice(0, 120), data: { ...copy.data, isStarred: false } })
+    .select("id")
+    .single();
+  if (error) return { error: error.message };
+  if (copy.objects.length) {
+    const res = await db().from("canvas_objects").insert(copy.objects.map((object) => ({ id: object.id, object, workspace_id: data.id })));
+    if (res.error) {
+      await db().from("workspace").delete().eq("id", data.id).eq("owner", uid); // no half-copied project
+      return { error: res.error.message };
+    }
+  }
+  revalidatePath("/dashboard");
+  return {};
+}
+
 export async function deleteWorkspace(id: string) {
   const { uid } = await requireUser();
   // canvas_objects cascade on delete.
