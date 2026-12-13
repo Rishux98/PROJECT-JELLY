@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CircleHelp } from "lucide-react";
 
 // Spotlight walkthrough. Each step points at an element marked data-tour="<target>" (or sits in
 // the middle of the screen when it has no target). Steps whose element isn't on the page, such
@@ -110,8 +111,8 @@ function Steps({ steps, onClose }: { steps: TourStep[]; onClose: () => void }) {
 export function HelpButton({ onClick, className = "" }: { onClick: () => void; className?: string }) {
   return (
     <button data-tour="help" onClick={onClick} title="Take the tour" aria-label="Take the tour"
-      className={`flex h-8 w-8 items-center justify-center rounded-full border border-tab-border bg-white text-sm font-bold text-neutral-600 hover:border-primary hover:text-primary ${className}`}>
-      ?
+      className={`flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-primary ${className}`}>
+      <CircleHelp size={18} />
     </button>
   );
 }

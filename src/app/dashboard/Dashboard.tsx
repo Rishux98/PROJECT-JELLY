@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import {
+  ChevronRight, Copy, Download, EllipsisVertical, ExternalLink, FolderOpen, Pencil, Plus, Star, StarOff, Trash2, Upload,
+} from "lucide-react";
 import { signout } from "@/app/auth/actions";
 import { Logo } from "@/app/Logo";
 import { HelpButton, Tour, useTour, type TourStep } from "@/app/Tour";
@@ -16,7 +19,7 @@ type Profile = { email: string; name: string; avatar: string };
 
 const TOUR: TourStep[] = [
   {
-    title: "Welcome to JellyFlow 👋",
+    title: "Welcome to JellyFlow",
     body: <>A shared whiteboard for flowcharts and ideas. Draw by hand, or just describe a process, typed or spoken in Hindi or English, and the AI copilot draws it for you. Here&apos;s a quick tour.</>,
   },
   { target: "new-project", title: "Start a project", body: "Every project is an infinite canvas. Create one and you land straight in it." },
@@ -24,7 +27,7 @@ const TOUR: TourStep[] = [
   { target: "tabs", title: "Star what matters", body: "Star projects from their card, then jump between all of them and your favourites here." },
   { target: "search", title: "Search", body: "Filter projects by name as you type." },
   { target: "profile", title: "Your profile", body: "Change your name and picture, or log out." },
-  { target: "help", title: "Replay any time", body: "Open this tour again from the ? button. Each board has its own tour too." },
+  { target: "help", title: "Replay any time", body: "Open this tour again from the help button. Each board has its own tour too." },
 ];
 
 export default function Dashboard({ workspaces, contents, profile }: {
@@ -59,8 +62,12 @@ export default function Dashboard({ workspaces, contents, profile }: {
     <div className="flex min-h-screen">
       <aside className="flex w-64 shrink-0 flex-col gap-2 border-r border-tab-border bg-tab p-4">
         <div className="mb-4 flex items-center gap-2 text-2xl font-bold text-primary"><Logo />JellyFlow<HelpButton className="ml-auto" onClick={tour.start} /></div>
-        <button data-tour="new-project" className="btn-primary" disabled={pending} onClick={() => run(createWorkspace)}>+ Start new project</button>
-        <button data-tour="import" className="btn-outline" disabled={pending} onClick={() => fileInput.current?.click()}>Import project</button>
+        <button data-tour="new-project" className="btn-primary inline-flex items-center justify-center gap-1.5" disabled={pending} onClick={() => run(createWorkspace)}>
+          <Plus size={17} />Start new project
+        </button>
+        <button data-tour="import" className="btn-outline inline-flex items-center justify-center gap-1.5" disabled={pending} onClick={() => fileInput.current?.click()}>
+          <Upload size={16} />Import project
+        </button>
         <input
           ref={fileInput} type="file" accept="application/json,.json" hidden
           onChange={async (e) => {
@@ -168,11 +175,12 @@ function ProjectCard({ w, objects, run }: { w: WorkspaceRow; objects: CanvasObje
           )}
           <div className="text-xs text-neutral-500">{busy || `Edited ${edited}`}</div>
         </div>
-        <button aria-label={starred ? "Unstar" : "Star"} className={starred ? "text-primary" : "text-neutral-300 hover:text-primary"}
-          onClick={() => run(() => setStarred(w.id, !starred))}>★</button>
+        <button aria-label={starred ? "Unstar" : "Star"} aria-pressed={starred}
+          className={`flex h-7 w-7 items-center justify-center rounded hover:bg-neutral-100 ${starred ? "text-primary" : "text-neutral-300 hover:text-primary"}`}
+          onClick={() => run(() => setStarred(w.id, !starred))}><Star size={16} fill={starred ? "currentColor" : "none"} /></button>
         <div className="relative">
           <button aria-label="Project options" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}
-            className={`rounded px-1.5 text-neutral-500 hover:bg-neutral-100 ${menu ? "bg-neutral-100" : ""}`}>⋮</button>
+            className={`flex h-7 w-7 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100 ${menu ? "bg-neutral-100" : ""}`}><EllipsisVertical size={16} /></button>
           {menu && (
             <ProjectMenu w={w} starred={starred} empty={empty} onClose={() => setMenu(false)}
               onRename={() => { setMenu(false); setRenaming(true); }}
@@ -228,22 +236,24 @@ function ProjectMenu({ w, starred, empty, onClose, onRename, onCopy, onStar, onD
     items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   };
   const item = "flex w-full items-center gap-3 px-3 py-1.5 text-left text-sm hover:bg-neutral-50 focus:bg-neutral-100 focus:outline-none disabled:opacity-40";
-  const icon = "w-4 text-center text-neutral-500";
+  const icon = "shrink-0 text-neutral-500";
   return <>
     <div className="fixed inset-0 z-20" onClick={onClose} />
     <div ref={ref} role="menu" aria-label={`${w.name} options`} onKeyDown={onKeyDown}
       className="absolute top-full right-0 z-30 mt-1 w-52 rounded-xl border border-tab-border bg-white py-1 shadow-lg">
-      <Link role="menuitem" href={`/workspace/${w.id}`} className={item}><span className={icon}>↗</span>Open</Link>
-      <a role="menuitem" href={`/workspace/${w.id}`} target="_blank" rel="noopener" className={item} onClick={onClose}><span className={icon}>⧉</span>Open in new tab</a>
+      <Link role="menuitem" href={`/workspace/${w.id}`} className={item}><FolderOpen size={15} className={icon} />Open</Link>
+      <a role="menuitem" href={`/workspace/${w.id}`} target="_blank" rel="noopener" className={item} onClick={onClose}><ExternalLink size={15} className={icon} />Open in new tab</a>
       <div className="my-1 border-t border-tab-border" />
-      <button role="menuitem" className={item} onClick={onRename}><span className={icon}>✎</span>Rename</button>
-      <button role="menuitem" className={item} onClick={onCopy}><span className={icon}>⎘</span>Make a copy</button>
-      <button role="menuitem" className={item} onClick={onStar}><span className={icon}>★</span>{starred ? "Remove star" : "Add star"}</button>
+      <button role="menuitem" className={item} onClick={onRename}><Pencil size={15} className={icon} />Rename</button>
+      <button role="menuitem" className={item} onClick={onCopy}><Copy size={15} className={icon} />Make a copy</button>
+      <button role="menuitem" className={item} onClick={onStar}>
+        {starred ? <StarOff size={15} className={icon} /> : <Star size={15} className={icon} />}{starred ? "Remove star" : "Add star"}
+      </button>
       <div className="my-1 border-t border-tab-border" />
       <div className="relative" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
         <button role="menuitem" aria-haspopup="menu" aria-expanded={sub} className={item}
           onClick={() => setSub(!sub)} onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); setSub(true); } }}>
-          <span className={icon}>⤓</span>Download as<span className="ml-auto text-neutral-400">▸</span>
+          <Download size={15} className={icon} />Download as<ChevronRight size={14} className="ml-auto text-neutral-400" />
         </button>
         {sub && (
           <div role="menu" aria-label="Download as"
@@ -261,7 +271,7 @@ function ProjectMenu({ w, starred, empty, onClose, onRename, onCopy, onStar, onD
         )}
       </div>
       <div className="my-1 border-t border-tab-border" />
-      <button role="menuitem" className={`${item} text-red-600`} onClick={onDelete}><span className="w-4 text-center">🗑</span>Delete</button>
+      <button role="menuitem" className={`${item} text-red-600`} onClick={onDelete}><Trash2 size={15} className="shrink-0" />Delete</button>
     </div>
   </>;
 }
