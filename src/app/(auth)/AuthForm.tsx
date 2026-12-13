@@ -21,6 +21,7 @@ const message = (e: unknown) => {
 export default function AuthForm({ mode, urlError, next = "/dashboard" }: { mode: "login" | "signup"; urlError?: string; next?: string }) {
   const [error, setError] = useState(urlError ?? "");
   const [pending, setPending] = useState(false);
+  const [email, setEmail] = useState(""); // carried to "Forgot password?" so it needn't be typed twice
   const isSignup = mode === "signup";
 
   async function run(signIn: (auth: Awaited<ReturnType<typeof firebaseAuth>>) => Promise<UserCredential>) {
@@ -72,9 +73,14 @@ export default function AuthForm({ mode, urlError, next = "/dashboard" }: { mode
 
       <form onSubmit={onSubmit} className="space-y-3.5">
         {isSignup && <Field label="Full name" name="name" autoComplete="name" />}
-        <Field label="Email" name="email" type="email" placeholder="you@example.com" autoComplete="email" />
+        <Field label="Email" name="email" type="email" placeholder="you@example.com" autoComplete="email"
+          value={email} onChange={(e) => setEmail(e.target.value)} />
         <Field label="Password" name="password" type="password" autoComplete={isSignup ? "new-password" : "current-password"}
-          placeholder={isSignup ? "At least 8 characters" : undefined} />
+          placeholder={isSignup ? "At least 8 characters" : undefined}
+          aside={!isSignup && (
+            <Link className="text-sm font-medium text-primary hover:underline"
+              href={`/forgot-password${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ""}`}>Forgot password?</Link>
+          )} />
         {isSignup && <Field label="Confirm password" name="confirm" type="password" autoComplete="new-password" />}
         {error && <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-ink">{error}</p>}
         <button className="btn-primary w-full" disabled={pending}>{pending ? "Please wait…" : isSignup ? "Create account" : "Log in"}</button>
@@ -89,11 +95,17 @@ export default function AuthForm({ mode, urlError, next = "/dashboard" }: { mode
   );
 }
 
-function Field({ label, ...input }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+/** A labelled input. `aside` sits at the right of the label row (e.g. "Forgot password?"),
+ *  outside the <label> so clicking it doesn't focus the input. */
+export function Field({ label, aside, ...input }: { label: string; aside?: React.ReactNode } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const id = `field-${input.name}`;
   return (
-    <label className="block text-sm font-medium text-neutral-700">
-      {label}
-      <input className="input mt-1.5 font-normal" required {...input} />
-    </label>
+    <div>
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor={id} className="text-sm font-medium text-neutral-700">{label}</label>
+        {aside}
+      </div>
+      <input id={id} className="input mt-1.5 font-normal" required {...input} />
+    </div>
   );
 }
