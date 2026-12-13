@@ -1,14 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ANCHORS, anchorPoint, bounds, PRIMARY, type Rect, createConnector, createShape, hexToArgb, SECONDARY, TERTIARY, textToDelta, withBounds,
+  ANCHORS, anchorPoint, boardColor, bounds, PRIMARY, type Rect, createConnector, createShape, hexToArgb, inkCss, isDarkColor, SECONDARY, TERTIARY,
+  textToDelta, withBounds,
   type CanvasObject, type ConnectionType, type ConnectorObject, type Point, type ShapeObject, type ShapeType, type WorkspaceRow,
 } from "@/lib/canvas";
 import { createClient } from "@/lib/supabase/client";
+import {
+  AlertIcon, CheckIcon, ChevronDownIcon, CircleIcon, CodeIcon, CylinderIcon, DiamondIcon, DownloadIcon, FitIcon, ImageIcon,
+  InvertedTriangleIcon, JellyIcon, MinusIcon, NoteIcon, PanIcon, ParallelogramIcon, PlusIcon, PointerIcon, RectIcon, RedoIcon,
+  RoundedSquareIcon, SquareIcon, TextIcon, TrashIcon, TriangleIcon, UndoIcon, type IconProps,
+} from "@/app/icons";
 import { Logo } from "@/app/Logo";
+import { ThemeToggle, useTheme } from "@/app/ThemeToggle";
 import { HelpButton, Tour, useTour, type TourStep } from "@/app/Tour";
+import { IconButton, Kbd, Tip, useDismiss } from "@/app/ui";
 import { saveObjects, updateWorkspace } from "./actions";
 import Copilot from "./Copilot";
 import { Connector, Shape } from "./shapes";
@@ -21,29 +29,39 @@ type Drag =
   | { kind: "pan"; start: Point; origin: Point }
   | { kind: "connect"; sourceId: string; anchor: Point };
 
-const TOOLS: { mode: Mode; label: string; key: string }[] = [
-  { mode: "pointer", label: "↖ Select", key: "v" }, { mode: "hand", label: "✋ Pan", key: "h" },
-  { mode: "rectangle", label: "▭ Rectangle", key: "r" }, { mode: "square", label: "□ Square", key: "s" },
-  { mode: "rounded_square", label: "▢ Rounded", key: "" }, { mode: "circle", label: "○ Circle", key: "c" },
-  { mode: "diamond", label: "◇ Diamond", key: "d" }, { mode: "parallelogram", label: "▱ Parallelogram", key: "p" },
-  { mode: "cylinder", label: "⛁ Cylinder", key: "" }, { mode: "triangle", label: "△ Triangle", key: "" },
-  { mode: "inverted_triangle", label: "▽ Inverted", key: "" }, { mode: "text_box", label: "T Text", key: "t" },
-  { mode: "sticky_note", label: "🗒 Sticky note", key: "n" },
+const TOOLS: { mode: Mode; label: string; key: string; Icon: (p: IconProps) => React.ReactNode }[] = [
+  { mode: "pointer", label: "Select", key: "v", Icon: PointerIcon }, { mode: "hand", label: "Pan", key: "h", Icon: PanIcon },
+  { mode: "rectangle", label: "Rectangle", key: "r", Icon: RectIcon }, { mode: "square", label: "Square", key: "s", Icon: SquareIcon },
+  { mode: "rounded_square", label: "Rounded square", key: "", Icon: RoundedSquareIcon }, { mode: "circle", label: "Circle", key: "c", Icon: CircleIcon },
+  { mode: "diamond", label: "Diamond", key: "d", Icon: DiamondIcon }, { mode: "parallelogram", label: "Parallelogram", key: "p", Icon: ParallelogramIcon },
+  { mode: "cylinder", label: "Cylinder", key: "", Icon: CylinderIcon }, { mode: "triangle", label: "Triangle", key: "", Icon: TriangleIcon },
+  { mode: "inverted_triangle", label: "Inverted triangle", key: "", Icon: InvertedTriangleIcon },
+  { mode: "text_box", label: "Text", key: "t", Icon: TextIcon }, { mode: "sticky_note", label: "Sticky note", key: "n", Icon: NoteIcon },
 ];
+const TOOL_GROUP_STARTS = new Set<Mode>(["rectangle", "text_box"]); // a divider goes above these
+
 const TOUR: TourStep[] = [
-  { title: "This is your canvas", body: "Drag empty space to pan and Ctrl + scroll to zoom. Everything saves as you go and syncs live to anyone else with this board open." },
-  { target: "tools", title: "Add shapes", body: <>Pick a shape, or press its key (R, C, D, T, N…), then click the canvas to place it. Double-click a shape to type in it.</> },
-  { title: "Connect them", body: "Select a shape, then drag from one of its purple dots onto another shape to draw an arrow. Click an arrow to restyle it or give it a label like Yes / No." },
-  { target: "copilot", title: "Let AI draw it", body: <>Describe a process, or press 🎙 and say it in Hindi or English, and the copilot draws the whole flowchart. It reads a short summary back to you, and a meter shows today&apos;s AI spend.</> },
-  { target: "history", title: "Undo anything", body: "AI drawings too: Ctrl+Z takes a whole generated flowchart off in one step." },
-  { target: "export", title: "Take it with you", body: "Export JSON to re-import later, or SVG for slides and docs." },
-  { target: "help", title: "Replay any time", body: "Open this tour again from the ? button." },
+  { target: "tools", title: "Add shapes", body: <>Pick a shape or press its key, e.g. <Kbd>R</Kbd> rectangle, <Kbd>D</Kbd> diamond, <Kbd>N</Kbd> note. Click the board to place it, double-click a shape to type in it.</> },
+  { title: "Connect shapes", body: "Select a shape and drag one of its purple dots onto another shape. Click an arrow to restyle it or label it, e.g. Yes / No." },
+  { target: "copilot", title: "AI copilot", body: <>Type or say a process in English or Hindi and the copilot draws it as shapes you can edit. <Kbd>Ctrl</Kbd> + <Kbd>Z</Kbd> removes the whole drawing.</> },
+  { target: "zoom", title: "Move around", body: <>Drag empty space to pan, <Kbd>Ctrl</Kbd> + scroll to zoom. Edits save automatically and show up live for everyone on this board.</> },
 ];
-const BACKGROUNDS = ["#FFFFFF", "#F8F8F8", "#FFF7ED", "#F0FDF4", "#EFF6FF", "#FAF5FF", "#1E1E1E"];
+const BACKGROUNDS = [
+  { name: "Default", hex: "#FFFFFF" }, { name: "Paper", hex: "#F8F8F8" }, { name: "Cream", hex: "#FFF7ED" }, { name: "Mint", hex: "#F0FDF4" },
+  { name: "Sky", hex: "#EFF6FF" }, { name: "Lavender", hex: "#FAF5FF" }, { name: "Charcoal", hex: "#1E1E1E" },
+];
 
 // Which objects changed between two snapshots (objects are replaced, never mutated).
 function diff(a: Objects, b: Objects) {
   return { upsert: Object.values(b).filter((o) => a[o.id] !== o), remove: Object.keys(a).filter((id) => !b[id]) };
+}
+
+// Smallest box around every shape, padded, or null on an empty board.
+function contentBounds(objects: Objects, pad: number): Rect | null {
+  const rs = Object.values(objects).filter((o): o is ShapeObject => o.object_type !== "connector").map(bounds);
+  if (!rs.length) return null;
+  const x = Math.min(...rs.map((r) => r.x)) - pad, y = Math.min(...rs.map((r) => r.y)) - pad;
+  return { x, y, w: Math.max(...rs.map((r) => r.x + r.w)) + pad - x, h: Math.max(...rs.map((r) => r.y + r.h)) + pad - y };
 }
 
 export default function Canvas({ workspace, initial, readOnly }: { workspace: WorkspaceRow; initial: CanvasObject[]; readOnly: boolean }) {
@@ -58,6 +76,9 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
   const [hist, setHist] = useState({ past: 0, future: 0 });
   const [name, setName] = useState(workspace.name);
   const [bg, setBg] = useState(workspace.data?.backgroundColor ? `#${workspace.data.backgroundColor.slice(-6)}` : "#FFFFFF");
+  const theme = useTheme();
+  const shown = boardColor(bg, theme); // the saved background as this viewer's theme shows it
+  const dark = isDarkColor(shown);
   const [status, setStatus] = useState("");
   const [copilot, setCopilot] = useState(false);
   const tour = useTour("canvas");
@@ -93,6 +114,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
     const { upsert, remove } = diff(a, b);
     if (!upsert.length && !remove.length) return;
     broadcast(upsert, remove);
+    setStatus("Saving…");
     try {
       await saveObjects(workspace.id, upsert, remove);
       setStatus("Saved");
@@ -288,7 +310,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
   function fitTo(b: Rect) {
     const r = svgRef.current!.getBoundingClientRect();
     // Leave room for the tool palette on the left and the copilot panel on the right.
-    const left = readOnly ? 40 : 200, right = copilot ? 420 : 40, top = 40, bottom = 80;
+    const left = readOnly ? 40 : 90, right = copilot ? 420 : 40, top = 40, bottom = 80;
     const w = Math.max(200, r.width - left - right), h = Math.max(200, r.height - top - bottom);
     const scale = Math.min(1.2, Math.max(0.2, Math.min(w / b.w, h / b.h)));
     setView({ scale, x: left + (w - b.w * scale) / 2 - b.x * scale, y: top + (h - b.h * scale) / 2 - b.y * scale });
@@ -321,13 +343,15 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
   const exportJson = () =>
     download(`${name}.json`, JSON.stringify({ workspace: { ...workspace, name }, canvasObjects: Object.values(objectsRef.current) }, null, 2), "application/json");
 
+  function fitAll() {
+    const b = contentBounds(objectsRef.current, 20);
+    if (b) fitTo(b);
+  }
+
   function exportSvg() {
-    const shapes = Object.values(objectsRef.current).filter((o): o is ShapeObject => o.object_type !== "connector");
-    if (!shapes.length) return;
-    const rs = shapes.map(bounds);
-    const pad = 40;
-    const x = Math.min(...rs.map((r) => r.x)) - pad, y = Math.min(...rs.map((r) => r.y)) - pad;
-    const w = Math.max(...rs.map((r) => r.x + r.w)) - x + pad, h = Math.max(...rs.map((r) => r.y + r.h)) - y + pad;
+    const box = contentBounds(objectsRef.current, 40);
+    if (!box) return;
+    const { x, y, w, h } = box;
     const svg = svgRef.current!.cloneNode(true) as SVGSVGElement;
     svg.querySelectorAll(".no-export").forEach((n) => n.remove());
     svg.querySelector("#world")!.removeAttribute("transform");
@@ -335,7 +359,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
     svg.setAttribute("width", String(w));
     svg.setAttribute("height", String(h));
     svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    svg.style.background = bg;
+    svg.style.background = shown; // the export looks like the screen
     download(`${name}.svg`, new XMLSerializer().serializeToString(svg), "image/svg+xml");
   }
 
@@ -347,35 +371,29 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
   return (
     <div className="fixed inset-0 flex flex-col">
       {/* top bar */}
-      <header className="z-10 flex items-center gap-3 border-b border-tab-border bg-tab px-4 py-2">
-        <Link href="/dashboard" className="flex items-center gap-2 font-bold text-primary"><Logo size={22} />JellyFlow</Link>
-        <span className="text-neutral-300">/</span>
-        <input className="w-56 rounded px-2 py-1 font-medium outline-none focus:ring-1 focus:ring-primary" value={name} readOnly={readOnly}
-          aria-label="Project name" onChange={(e) => setName(e.target.value)}
+      <header className="z-20 flex h-14 shrink-0 items-center gap-2 border-b border-tab-border bg-tab px-3">
+        <Link href="/dashboard" title="All projects" className="flex items-center gap-2 rounded-lg px-1.5 py-1 font-bold text-primary hover:bg-primary/5">
+          <Logo size={24} />JellyFlow
+        </Link>
+        <span className="text-neutral-300" aria-hidden="true">/</span>
+        <input className="w-56 min-w-0 rounded-md border border-transparent bg-transparent px-2 py-1 font-semibold outline-none hover:border-tab-border focus:border-primary"
+          value={name} readOnly={readOnly} aria-label="Project name" onChange={(e) => setName(e.target.value)}
           onBlur={() => name.trim() && name !== workspace.name && saveWorkspace({ name: name.trim() })} />
-        {readOnly && <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs">View only</span>}
-        <span className="text-xs text-neutral-400">{status}</span>
-        <div className="ml-auto flex items-center gap-2">
+        {readOnly && <span className="shrink-0 rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-600">View only</span>}
+        <SaveStatus status={status} />
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           {!readOnly && <>
-            <button data-tour="copilot" className={`px-3 py-1 ${copilot ? "btn-primary" : "btn-outline border-primary/40 text-primary"}`}
-              onClick={() => setCopilot(!copilot)} aria-pressed={copilot}>✨ AI copilot</button>
-            <span data-tour="history" className="flex gap-2">
-              <button className="btn-outline px-3 py-1" onClick={undo} disabled={!hist.past} aria-label="Undo">↶</button>
-              <button className="btn-outline px-3 py-1" onClick={redo} disabled={!hist.future} aria-label="Redo">↷</button>
-            </span>
-            <label className="flex items-center gap-1 text-sm">Background
-              <select className="rounded border border-tab-border px-1 py-1" value={bg} onChange={(e) => {
-                setBg(e.target.value);
-                saveWorkspace({ backgroundColor: `#FF${e.target.value.slice(1).toUpperCase()}` });
-              }}>
-                {BACKGROUNDS.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </label>
+            <IconButton label="Undo" kbd="Ctrl Z" onClick={undo} disabled={!hist.past}><UndoIcon size={18} /></IconButton>
+            <IconButton label="Redo" kbd="Ctrl Y" onClick={redo} disabled={!hist.future}><RedoIcon size={18} /></IconButton>
+            <BackgroundPicker value={bg} theme={theme} onChange={(c) => { setBg(c); saveWorkspace({ backgroundColor: `#FF${c.slice(1).toUpperCase()}` }); }} />
+            <span className="mx-1.5 h-6 w-px bg-tab-border" aria-hidden="true" />
+            <button data-tour="copilot" onClick={() => setCopilot(!copilot)} aria-pressed={copilot}
+              className={`flex items-center gap-1.5 rounded-lg py-1.5 pr-3 pl-2 text-sm font-semibold transition ${copilot ? "bg-primary text-white shadow-sm" : "bg-primary/10 text-primary hover:bg-primary/15"}`}>
+              <JellyIcon size={20} mono={copilot} />AI copilot
+            </button>
           </>}
-          <span data-tour="export" className="flex gap-2">
-            <button className="btn-outline px-3 py-1" onClick={exportJson}>Export JSON</button>
-            <button className="btn-primary px-3 py-1" onClick={exportSvg}>Export SVG</button>
-          </span>
+          <ExportMenu onSvg={exportSvg} onJson={exportJson} canSvg={shapes.length > 0} />
+          <ThemeToggle tip="bottom-end" />
           <HelpButton onClick={tour.start} />
         </div>
       </header>
@@ -383,37 +401,48 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
       <div className="relative flex-1 overflow-hidden">
         {/* tool palette */}
         {!readOnly && (
-          <nav data-tour="tools" className="absolute top-4 left-4 z-10 flex flex-col gap-1 rounded-xl border border-tab-border bg-tab p-1 shadow-sm" aria-label="Tools">
-            {TOOLS.map((t) => (
-              <button key={t.mode} title={t.key ? `${t.label} (${t.key.toUpperCase()})` : t.label} aria-pressed={mode === t.mode}
-                onClick={() => setMode(t.mode)}
-                className={`rounded-lg px-3 py-1.5 text-left text-sm ${mode === t.mode ? "bg-primary text-white" : "hover:bg-neutral-100"}`}>
-                {t.label}
-              </button>
+          <nav data-tour="tools" aria-label="Tools" className="absolute top-4 left-4 z-10 flex flex-col gap-0.5 rounded-xl border border-tab-border bg-tab p-1 shadow-sm">
+            {TOOLS.map(({ mode: m, label, key, Icon }) => (
+              <Fragment key={m}>
+                {TOOL_GROUP_STARTS.has(m) && <hr className="mx-1.5 my-1 border-tab-border" />}
+                <button aria-label={label} aria-pressed={mode === m} onClick={() => setMode(m)}
+                  className={`group/tip relative flex h-8 w-8 items-center justify-center rounded-lg transition ${mode === m ? "bg-primary text-white shadow-sm" : "text-neutral-600 hover:bg-primary/10 hover:text-primary"}`}>
+                  <Icon size={18} />
+                  <Tip label={label} kbd={key ? key.toUpperCase() : undefined} side="right" />
+                </button>
+              </Fragment>
             ))}
           </nav>
         )}
 
         {/* selection toolbox */}
         {sel && !readOnly && (
-          <div className="absolute top-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-tab-border bg-tab p-2 shadow-sm">
-            {(sel.object_type === "sticky_note" ? TERTIARY : SECONDARY).concat(sel.object_type === "text_box" ? ["#000000"] : []).map((c) => (
-              <button key={c} aria-label={`Color ${c}`} className="h-6 w-6 rounded-full border border-black/10" style={{ background: c }}
-                onClick={() => update(sel.id, sel.object_type === "connector" ? { color: `ff${c.slice(1)}` } : { color: hexToArgb(c) })} />
-            ))}
+          <div className="absolute top-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-xl border border-tab-border bg-tab p-1.5 pl-2.5 shadow-sm">
+            {(sel.object_type === "sticky_note" ? TERTIARY : SECONDARY).concat(sel.object_type === "text_box" ? ["#000000"] : []).map((c) => {
+              const current = sel.object_type === "connector" ? sel.color.toLowerCase() === `ff${c.slice(1)}`.toLowerCase() : sel.color === hexToArgb(c);
+              // Lines and loose text are drawn as ink, so their swatches show it the way the board does.
+              const ink = sel.object_type === "connector" || sel.object_type === "text_box";
+              return (
+                <button key={c} aria-label={`Color ${c}`} aria-pressed={current} style={{ background: ink ? inkCss(hexToArgb(c), dark) : c }}
+                  className={`h-6 w-6 shrink-0 rounded-full border border-black/10 transition hover:scale-110 dark:border-white/20 ${current ? "ring-2 ring-primary ring-offset-1 ring-offset-tab" : ""}`}
+                  onClick={() => update(sel.id, sel.object_type === "connector" ? { color: `ff${c.slice(1)}` } : { color: hexToArgb(c) })} />
+              );
+            })}
             {sel.object_type === "connector" && <>
-              <select className="rounded border border-tab-border px-1 py-1 text-sm" value={sel.connection_type} aria-label="Line style"
+              <span className="mx-1 h-6 w-px bg-tab-border" aria-hidden="true" />
+              <select className="rounded-lg border border-tab-border bg-tab px-1.5 py-1 text-sm" value={sel.connection_type} aria-label="Line style"
                 onChange={(e) => update(sel.id, { connection_type: e.target.value as ConnectionType })}>
                 <option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option>
               </select>
-              <input type="range" min={1} max={8} value={sel.thickness} aria-label="Thickness"
+              <input type="range" min={1} max={8} value={sel.thickness} aria-label="Thickness" className="w-20 accent-primary"
                 onChange={(e) => update(sel.id, { thickness: Number(e.target.value) })} />
-              <input key={sel.id} className="w-24 rounded border border-tab-border px-2 py-1 text-sm" placeholder="Label" aria-label="Line label"
+              <input key={sel.id} className="w-24 rounded-lg border border-tab-border bg-tab px-2 py-1 text-sm" placeholder="Label" aria-label="Line label"
                 defaultValue={sel.label ?? ""} maxLength={30}
                 onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                 onBlur={(e) => { const label = e.target.value.trim(); if (label !== (sel.label ?? "")) update(sel.id, { label: label || undefined }); }} />
             </>}
-            <button className="rounded px-2 text-red-600 hover:bg-red-50" onClick={removeSelected}>Delete</button>
+            <span className="mx-1 h-6 w-px bg-tab-border" aria-hidden="true" />
+            <IconButton label="Delete" kbd="Del" danger onClick={removeSelected}><TrashIcon size={18} /></IconButton>
           </div>
         )}
 
@@ -421,15 +450,39 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
           <Copilot workspaceId={workspace.id} origin={drawOrigin} onDraw={addDrawing} onClose={() => setCopilot(false)} />
         )}
 
+        {/* empty board: point at the two ways to start. It sits on the board, so it takes the
+            board's light or dark, not the page theme. */}
+        {!shapes.length && !copilot && (
+          <div data-theme={dark ? "dark" : "light"} className="pointer-events-none absolute inset-0 z-5 flex items-center justify-center p-6">
+            <div className="max-w-xs text-center">
+              <JellyIcon size={56} className="mx-auto" />
+              <h2 className="mt-3 text-lg font-bold text-neutral-800">{readOnly ? "This board is empty" : "Start with a shape, or let AI draw"}</h2>
+              {!readOnly && <>
+                <p className="mt-1 text-sm text-neutral-500">
+                  Pick a shape from the toolbar, or describe a process and the copilot draws the flowchart.
+                </p>
+                <button className="btn-primary pointer-events-auto mt-4 inline-flex items-center gap-2" onClick={() => setCopilot(true)}>
+                  <JellyIcon size={18} mono />Draw with AI
+                </button>
+              </>}
+            </div>
+          </div>
+        )}
+
         {/* zoom controls */}
-        <div className="absolute right-4 bottom-4 z-10 flex items-center gap-1 rounded-xl border border-tab-border bg-tab p-1 shadow-sm">
-          <button className="px-2" onClick={() => zoomCenter(0.8)} aria-label="Zoom out">−</button>
-          <button className="w-14 text-sm" onClick={() => setView({ x: 0, y: 0, scale: 1 })} title="Reset view">{Math.round(view.scale * 100)}%</button>
-          <button className="px-2" onClick={() => zoomCenter(1.2)} aria-label="Zoom in">+</button>
+        <div data-tour="zoom" className="absolute right-4 bottom-4 z-10 flex items-center gap-0.5 rounded-xl border border-tab-border bg-tab p-1 shadow-sm">
+          <IconButton label="Zoom out" kbd="Ctrl -" tip="top" onClick={() => zoomCenter(0.8)}><MinusIcon size={16} /></IconButton>
+          <button className="group/tip relative h-8 w-14 rounded-lg text-xs font-semibold text-neutral-700 tabular-nums hover:bg-neutral-100"
+            onClick={() => setView({ x: 0, y: 0, scale: 1 })} aria-label={`Zoom ${Math.round(view.scale * 100)}%. Reset view`}>
+            {Math.round(view.scale * 100)}%<Tip label="Reset view" side="top" />
+          </button>
+          <IconButton label="Zoom in" kbd="Ctrl +" tip="top" onClick={() => zoomCenter(1.2)}><PlusIcon size={16} /></IconButton>
+          <span className="mx-0.5 h-5 w-px bg-tab-border" aria-hidden="true" />
+          <IconButton label="Zoom to fit" tip="top-end" onClick={fitAll} disabled={!shapes.length}><FitIcon size={16} /></IconButton>
         </div>
 
         <svg
-          ref={svgRef} className="h-full w-full touch-none select-none" style={{ background: bg, cursor: mode === "hand" ? "grab" : mode === "pointer" ? "default" : "crosshair" }}
+          ref={svgRef} className="h-full w-full touch-none select-none" style={{ background: shown, cursor: mode === "hand" ? "grab" : mode === "pointer" ? "default" : "crosshair" }}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
           onDoubleClick={(e) => {
             const el = (e.target as Element).closest("[data-role=shape]") as HTMLElement | null;
@@ -442,17 +495,17 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
             </marker>
             <filter id="note-shadow"><feDropShadow dx="0" dy="2" stdDeviation="2" floodOpacity="0.2" /></filter>
             <pattern id="dots" width={24 * view.scale} height={24 * view.scale} patternUnits="userSpaceOnUse" x={view.x} y={view.y}>
-              <circle cx={1} cy={1} r={1} fill="rgba(0,0,0,0.12)" />
+              <circle cx={1} cy={1} r={1} fill={dark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.12)"} />
             </pattern>
           </defs>
           <rect className="no-export" width="100%" height="100%" fill="url(#dots)" />
           <g id="world" transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
             {connectors.map((c) => {
               const s = objects[c.source_id] as ShapeObject | undefined, t = objects[c.target_id] as ShapeObject | undefined;
-              return s && t ? <Connector key={c.id} c={c} source={s} target={t} selected={c.id === selected} /> : null;
+              return s && t ? <Connector key={c.id} c={c} source={s} target={t} selected={c.id === selected} boardDark={dark} /> : null;
             })}
             {shapes.map((o) => (
-              <Shape key={o.id} o={o} selected={o.id === selected} editing={o.id === editing} readOnly={readOnly}
+              <Shape key={o.id} o={o} selected={o.id === selected} editing={o.id === editing} readOnly={readOnly} boardDark={dark}
                 onTextDone={(text) => { setEditing(null); update(o.id, { text_delta: textToDelta(text) }); }} />
             ))}
             {connect && connectSource && (() => {
@@ -462,7 +515,85 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
           </g>
         </svg>
       </div>
-      <Tour steps={TOUR} open={tour.open} onClose={tour.close} />
+      {/* Viewers can't draw, so they only get the step about moving around. */}
+      <Tour steps={readOnly ? TOUR.filter((s) => s.target === "zoom") : TOUR} open={tour.open} onClose={tour.close} />
+    </div>
+  );
+}
+
+function SaveStatus({ status }: { status: string }) {
+  const failed = status.startsWith("Save failed");
+  return (
+    <span role="status" title={status} className={`flex min-w-0 items-center gap-1 truncate text-xs ${failed ? "text-danger" : "text-neutral-400"}`}>
+      {failed ? <AlertIcon size={14} /> : status === "Saved" && <CheckIcon size={14} />}
+      {status}
+    </span>
+  );
+}
+
+// Swatches show each background as it looks in the current theme; the saved value is the light one.
+function BackgroundPicker({ value, theme, onChange }: { value: string; theme: "light" | "dark"; onChange: (hex: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, open, close);
+  return (
+    <div ref={ref} className="relative">
+      <button aria-label="Board background" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="group/tip relative flex h-8 items-center gap-2 rounded-lg px-2 text-sm text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900">
+        <span className="h-4.5 w-4.5 shrink-0 rounded-full border border-black/20 shadow-inner dark:border-white/30" style={{ background: boardColor(value, theme) }} />
+        <span className="hidden lg:inline">Background</span>
+        <ChevronDownIcon size={14} className="hidden text-neutral-400 lg:block" />
+        {!open && <Tip label="Board background" />}
+      </button>
+      {open && (
+        <div className="absolute top-full right-0 z-30 mt-2 rounded-xl border border-tab-border bg-tab p-3 shadow-lg">
+          <p className="mb-2 text-xs font-semibold text-neutral-500">Background</p>
+          <div className="flex gap-2">
+            {BACKGROUNDS.map((b) => {
+              const on = value.toUpperCase() === b.hex;
+              return (
+                <button key={b.hex} aria-label={b.name} title={b.name} aria-pressed={on} style={{ background: boardColor(b.hex, theme) }}
+                  className={`h-7 w-7 rounded-full border border-black/15 transition hover:scale-110 dark:border-white/20 ${on ? "ring-2 ring-primary ring-offset-2 ring-offset-tab" : ""}`}
+                  onClick={() => { onChange(b.hex); close(); }} />
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ExportMenu({ onSvg, onJson, canSvg }: { onSvg: () => void; onJson: () => void; canSvg: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, open, close);
+  const item = "flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left hover:bg-neutral-50 disabled:opacity-40 disabled:hover:bg-transparent";
+  return (
+    <div ref={ref} className="relative">
+      <button className="btn-outline flex items-center gap-1.5 px-3 py-1.5 text-sm" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <DownloadIcon size={16} />Export<ChevronDownIcon size={14} className="text-neutral-400" />
+      </button>
+      {open && (
+        <div role="menu" className="absolute top-full right-0 z-30 mt-2 w-60 rounded-xl border border-tab-border bg-tab p-1.5 shadow-lg">
+          <button role="menuitem" className={item} disabled={!canSvg} onClick={() => { close(); onSvg(); }}>
+            <ImageIcon size={18} className="mt-0.5 shrink-0 text-primary" />
+            <span>
+              <span className="block text-sm font-medium">SVG image</span>
+              <span className="block text-xs text-neutral-500">{canSvg ? "For slides and documents" : "Add a shape first"}</span>
+            </span>
+          </button>
+          <button role="menuitem" className={item} onClick={() => { close(); onJson(); }}>
+            <CodeIcon size={18} className="mt-0.5 shrink-0 text-primary" />
+            <span>
+              <span className="block text-sm font-medium">JSON file</span>
+              <span className="block text-xs text-neutral-500">Import it into JellyFlow later</span>
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

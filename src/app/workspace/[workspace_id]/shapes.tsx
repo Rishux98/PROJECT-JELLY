@@ -1,4 +1,6 @@
-import { anchorPoint, PRIMARY, ANCHORS, argbToCss, bounds, connectorPoints, deltaToText, midpoint, type ConnectorObject, type Rect, type ShapeObject } from "@/lib/canvas";
+import {
+  anchorPoint, PRIMARY, ANCHORS, argbToCss, bounds, connectorPoints, deltaToText, inkCss, midpoint, type ConnectorObject, type Rect, type ShapeObject,
+} from "@/lib/canvas";
 
 // SVG outline for each node type, drawn inside its bounding box.
 function outline(o: ShapeObject, r: Rect, props: React.SVGProps<SVGElement>) {
@@ -27,13 +29,14 @@ function outline(o: ShapeObject, r: Rect, props: React.SVGProps<SVGElement>) {
   }
 }
 
-export function Shape({ o, selected, editing, readOnly, onTextDone }: {
-  o: ShapeObject; selected: boolean; editing: boolean; readOnly: boolean; onTextDone: (text: string) => void;
+// `boardDark`: the board shows dark (its colour or the dark theme), so text drawn straight on it turns light.
+export function Shape({ o, selected, editing, readOnly, boardDark, onTextDone }: {
+  o: ShapeObject; selected: boolean; editing: boolean; readOnly: boolean; boardDark: boolean; onTextDone: (text: string) => void;
 }) {
   const r = bounds(o);
   const isText = o.object_type === "text_box";
   const text = deltaToText(o.text_delta);
-  const textColor = isText ? argbToCss(o.color) : "#1a1a1a";
+  const textColor = isText ? inkCss(o.color, boardDark) : "#1a1a1a";
 
   return (
     <g data-role="shape" data-id={o.id} style={{ cursor: readOnly ? "default" : "move" }}>
@@ -44,7 +47,7 @@ export function Shape({ o, selected, editing, readOnly, onTextDone }: {
             autoFocus defaultValue={text} aria-label="Node text"
             onBlur={(e) => onTextDone(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Escape") e.currentTarget.blur(); e.stopPropagation(); }}
-            className="h-full w-full resize-none bg-white/60 p-2 text-center text-sm outline-none"
+            className={`h-full w-full resize-none p-2 text-center text-sm outline-none ${isText && boardDark ? "bg-black/40 text-[#ece9f3]" : "bg-white/60 text-[#1a1a1a]"}`}
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center overflow-hidden p-2 text-center text-sm break-words whitespace-pre-wrap"
@@ -81,7 +84,9 @@ function Handles({ o, r }: { o: ShapeObject; r: Rect }) {
 
 const DASH = { solid: undefined, dashed: "10 6", dotted: "2 5" };
 
-export function Connector({ c, source, target, selected }: { c: ConnectorObject; source: ShapeObject; target: ShapeObject; selected: boolean }) {
+export function Connector({ c, source, target, selected, boardDark }: {
+  c: ConnectorObject; source: ShapeObject; target: ShapeObject; selected: boolean; boardDark: boolean;
+}) {
   const points = connectorPoints(anchorPoint(source, c.source_alignment), c.source_alignment, anchorPoint(target, c.target_alignment), c.target_alignment, c.route_offset ?? 0);
   const d = points.map((p, i) => `${i ? "L" : "M"}${p.x},${p.y}`).join(" ");
   const label = c.label?.trim();
@@ -90,7 +95,7 @@ export function Connector({ c, source, target, selected }: { c: ConnectorObject;
   return (
     <g data-role="connector" data-id={c.id} style={{ cursor: "pointer" }}>
       <path d={d} fill="none" stroke="transparent" strokeWidth={14} />
-      <path d={d} fill="none" stroke={selected ? PRIMARY : argbToCss(c.color)} strokeWidth={c.thickness}
+      <path d={d} fill="none" stroke={selected ? PRIMARY : inkCss(c.color, boardDark)} strokeWidth={c.thickness}
         strokeDasharray={DASH[c.connection_type]} strokeLinecap="round" strokeLinejoin="round" markerEnd="url(#arrow)" />
       {at && (
         <g>

@@ -1,1 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M16 2C9 10 5 15 5 20a11 11 0 0 0 22 0c0-5-4-10-11-18Z" fill="#8B5CF6"/><path d="M11.5 19.5h9" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="11" cy="19.5" r="3" fill="#fff"/><circle cx="21" cy="19.5" r="3" fill="#F0ABFC"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="3 4 58 58">
+  <style>.line{stroke:#8b5cf6}@media (prefers-color-scheme:dark){.line{stroke:#a78bfa}}</style>
+  <defs>
+    <linearGradient id="bell" x1="14" y1="6" x2="50" y2="36" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#c084fc"/><stop offset="1" stop-color="#7c3aed"/>
+    </linearGradient>
+  </defs>
+  <path class="line" d="M20 33v9h-7v7.5M32 33v17.5M44 33v9h7v7.5" fill="none" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="13" cy="54" r="4.5" fill="#f0abfc"/>
+  <path d="M32 50.5 37 55.5 32 60.5 27 55.5z" fill="#c084fc"/>
+  <rect x="46.5" y="49.5" width="9" height="9" rx="2" fill="#a78bfa"/>
+  <path d="M8 29C8 16.3 18.7 6 32 6s24 10.3 24 23c0 2.8-2.2 5-5 5H13c-2.8 0-5-2.2-5-5z" fill="url(#bell)"/>
+  <path d="M17 22c1.8-5.6 6.6-9.4 12.6-10.2" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="3.2" stroke-linecap="round"/>
+</svg>

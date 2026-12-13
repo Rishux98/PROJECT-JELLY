@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ProviderId } from "@/lib/ai/llm";
 import type { CanvasObject, Point, Rect } from "@/lib/canvas";
 import { MAX_SECONDS, startRecording, type Recording } from "@/lib/voice/recorder";
+import { CloseIcon, JellyIcon, MicIcon, SpeakerIcon, StopIcon } from "@/app/icons";
+import { IconButton } from "@/app/ui";
 import { drawFlow, getAiStatus, type AiStatus, type DrawResult } from "./ai-actions";
 
 type Lang = "auto" | "hi" | "en";
@@ -139,18 +141,21 @@ export default function Copilot({ workspaceId, origin, onDraw, onClose }: {
 
   return (
     <aside data-tour="copilot-panel" aria-label="AI copilot"
-      className="absolute top-4 right-4 bottom-20 z-20 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-tab-border bg-tab shadow-lg">
-      <div className="flex items-center justify-between border-b border-tab-border px-4 py-3">
-        <div>
-          <h2 className="font-bold">✨ Board copilot</h2>
-          <p className="text-xs text-neutral-500">Describe a process. Type it, or say it in Hindi or English.</p>
+      className="absolute top-4 right-4 bottom-20 z-20 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-tab-border bg-tab shadow-xl">
+      <div className="flex items-center gap-3 border-b border-tab-border px-4 py-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+          <JellyIcon size={28} animated={phase !== "idle"} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="leading-tight font-bold">AI copilot</h2>
+          <p className="text-xs text-neutral-500">Type or say a process in Hindi or English.</p>
         </div>
-        <button className="rounded px-2 text-xl text-neutral-400 hover:text-neutral-700" onClick={onClose} aria-label="Close copilot">×</button>
+        <IconButton label="Close copilot" tip="bottom-end" onClick={onClose}><CloseIcon size={18} /></IconButton>
       </div>
 
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
         {noModel && (
-          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+          <p className="rounded-lg bg-warn-soft p-3 text-sm text-warn-ink">
             No model is set up yet. Add <code>PRUNE_API_KEY</code> or <code>FEATHERLESS_API_KEY</code> to <code>.env.local</code> and restart the server.
           </p>
         )}
@@ -162,39 +167,39 @@ export default function Copilot({ workspaceId, origin, onDraw, onClose }: {
           <div className="flex items-center gap-2">
             <button className="btn-primary flex-1" disabled={busy || phase === "recording" || !prompt.trim() || capped || !!noModel}
               onClick={() => draw(prompt, false)}>
-              {phase === "drawing" ? "Drawing…" : "Draw it"}
+              {phase === "drawing" ? "Drawing…" : "Draw flowchart"}
             </button>
             {status?.voice && (
               <button data-tour="copilot-mic" disabled={busy || capped || !!noModel}
                 onClick={() => (phase === "recording" ? stopAndDraw() : startMic())}
                 aria-label={phase === "recording" ? "Stop recording" : "Speak your process"} aria-pressed={phase === "recording"}
-                className={`relative flex h-10 w-10 items-center justify-center rounded-full border text-lg transition disabled:opacity-50 ${phase === "recording" ? "border-red-500 bg-red-500 text-white" : "border-tab-border bg-white hover:bg-neutral-50"}`}>
+                className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition disabled:opacity-50 ${phase === "recording" ? "border-red-500 bg-red-500 text-white" : "border-tab-border bg-tab text-neutral-600 hover:border-primary hover:text-primary"}`}>
                 {phase === "recording" && <span className="absolute inset-0 rounded-full bg-red-400" style={{ transform: `scale(${1 + Math.min(level * 3, 0.6)})`, opacity: 0.35 }} />}
-                <span className="relative">🎙</span>
+                {phase === "recording" ? <StopIcon size={18} className="relative" /> : <MicIcon size={18} className="relative" />}
               </button>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-600">
             {status?.voice && (
               <label className="flex items-center gap-1">Speech
-                <select className="rounded border border-tab-border px-1 py-0.5" value={lang} onChange={(e) => setLang(e.target.value as Lang)} disabled={busy}>
+                <select className="rounded border border-tab-border bg-tab px-1 py-0.5" value={lang} onChange={(e) => setLang(e.target.value as Lang)} disabled={busy}>
                   <option value="auto">Hindi + English</option><option value="hi">हिन्दी</option><option value="en">English</option>
                 </select>
               </label>
             )}
             {status && status.providers.length > 1 && (
               <label className="flex items-center gap-1">Model
-                <select className="rounded border border-tab-border px-1 py-0.5" value={provider} onChange={(e) => setProvider(e.target.value as ProviderId)} disabled={busy}>
+                <select className="rounded border border-tab-border bg-tab px-1 py-0.5" value={provider} onChange={(e) => setProvider(e.target.value as ProviderId)} disabled={busy}>
                   {status.providers.map((p) => <option key={p.id} value={p.id}>{p.label} · {p.model}</option>)}
                 </select>
               </label>
             )}
             {status?.voice && (
-              <label className="flex items-center gap-1"><input type="checkbox" checked={readAloud} onChange={(e) => setReadAloud(e.target.checked)} />Read summary aloud</label>
+              <label className="flex items-center gap-1"><input type="checkbox" className="accent-primary" checked={readAloud} onChange={(e) => setReadAloud(e.target.checked)} />Read summary aloud</label>
             )}
           </div>
           {phase !== "idle" && <p className="text-sm text-primary" role="status">{phaseText[phase]}</p>}
-          {error && <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+          {error && <p role="alert" className="rounded-lg bg-danger-soft p-2 text-sm text-danger-ink">{error}</p>}
         </div>
 
         {!result && !prompt && (
@@ -212,8 +217,10 @@ export default function Copilot({ workspaceId, origin, onDraw, onClose }: {
             <div className="flex items-start justify-between gap-2">
               <h3 className="font-semibold">{result.title}</h3>
               {status?.voice && result.summary && (
-                <button className="shrink-0 text-sm text-primary disabled:opacity-50" disabled={busy}
-                  onClick={() => say(result.summary, result.language)} aria-label="Read summary aloud">🔊 Listen</button>
+                <button className="flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-0.5 text-sm font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                  disabled={busy} onClick={() => say(result.summary, result.language)} aria-label="Read summary aloud">
+                  <SpeakerIcon size={16} />Listen
+                </button>
               )}
             </div>
             {result.summary && <p className="text-sm text-neutral-700">{result.summary}</p>}
@@ -239,7 +246,7 @@ export default function Copilot({ workspaceId, origin, onDraw, onClose }: {
         <div data-tour="copilot-meter" className="border-t border-tab-border px-4 py-3">
           <div className="mb-1 flex justify-between text-xs">
             <span className="font-medium">Today&apos;s AI spend</span>
-            <span className={capped ? "font-medium text-red-600" : "text-neutral-500"}>
+            <span className={capped ? "font-medium text-danger" : "text-neutral-500"}>
               {usd(usage.spentUsd)} of {usd(usage.capUsd)} · {usage.requests}/{usage.requestCap} drawings
             </span>
           </div>
