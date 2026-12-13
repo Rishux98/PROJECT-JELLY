@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CircleHelp } from "lucide-react";
+import { Tip } from "./ui";
 
 // Spotlight walkthrough. Each step points at an element marked data-tour="<target>" (or sits in
 // the middle of the screen when it has no target). Steps whose element isn't on the page, such
@@ -72,6 +73,15 @@ function Steps({ steps, onClose }: { steps: TourStep[]; onClose: () => void }) {
 
   useEffect(() => { cardRef.current?.focus(); }, [step]);
 
+  // The card glides between steps, but its first placement is instant: it starts off-screen, and
+  // animating from there would fly it in from the corner.
+  const [glide, setGlide] = useState(false);
+  useEffect(() => {
+    if (!card || glide) return;
+    const id = requestAnimationFrame(() => setGlide(true));
+    return () => cancelAnimationFrame(id);
+  }, [card, glide]);
+
   if (!step) return null;
   const last = i === active.length - 1;
   const next = () => (last ? onClose() : setI(i + 1));
@@ -90,7 +100,7 @@ function Steps({ steps, onClose }: { steps: TourStep[]; onClose: () => void }) {
           style={{ left: box.x, top: box.y, width: box.w, height: box.h, boxShadow: "0 0 0 9999px rgba(20,12,45,0.55)" }} />
       )}
       <div ref={cardRef} role="dialog" aria-modal="true" aria-label={step.title} tabIndex={-1}
-        className="absolute rounded-2xl bg-white p-5 shadow-2xl outline-none transition-[left,top] duration-300 ease-out"
+        className={`absolute rounded-2xl border border-tab-border bg-tab p-5 shadow-2xl outline-none ${glide ? "transition-[left,top] duration-300 ease-out" : ""}`}
         style={{ width: CARD_W, left: card?.left ?? -9999, top: card?.top ?? -9999 }}>
         <div className="mb-1 text-xs font-medium text-primary">{i + 1} of {active.length}</div>
         <h2 className="mb-2 text-lg font-bold">{step.title}</h2>
@@ -99,9 +109,9 @@ function Steps({ steps, onClose }: { steps: TourStep[]; onClose: () => void }) {
           <div className="flex gap-1" aria-hidden>
             {active.map((_, n) => <span key={n} className={`h-1.5 rounded-full transition-all ${n === i ? "w-4 bg-primary" : "w-1.5 bg-neutral-200"}`} />)}
           </div>
-          <button className="ml-auto text-sm text-neutral-500 hover:text-neutral-800" onClick={onClose}>{last ? "Close" : "Skip tour"}</button>
-          {i > 0 && <button className="btn-outline px-3 py-1.5 text-sm" onClick={() => setI(i - 1)}>Back</button>}
-          <button className="btn-primary px-3 py-1.5 text-sm" onClick={next}>{last ? "Let's go" : "Next"}</button>
+          {!last && <button className="ml-auto text-sm text-neutral-500 hover:text-neutral-800" onClick={onClose}>Skip</button>}
+          {i > 0 && <button className={`btn-outline px-3 py-1.5 text-sm ${last ? "ml-auto" : ""}`} onClick={() => setI(i - 1)}>Back</button>}
+          <button className={`btn-primary px-3 py-1.5 text-sm ${last && i === 0 ? "ml-auto" : ""}`} onClick={next}>{last ? "Done" : "Next"}</button>
         </div>
       </div>
     </div>
@@ -110,9 +120,10 @@ function Steps({ steps, onClose }: { steps: TourStep[]; onClose: () => void }) {
 
 export function HelpButton({ onClick, className = "" }: { onClick: () => void; className?: string }) {
   return (
-    <button data-tour="help" onClick={onClick} title="Take the tour" aria-label="Take the tour"
-      className={`flex h-8 w-8 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-primary ${className}`}>
+    <button data-tour="help" onClick={onClick} aria-label="Take the tour"
+      className={`group/tip relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-primary ${className}`}>
       <CircleHelp size={18} />
+      <Tip label="Take the tour" side="bottom-end" />
     </button>
   );
 }

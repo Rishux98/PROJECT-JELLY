@@ -88,6 +88,42 @@ export const argbToCss = (argb: number | string) => {
 };
 export const randomColor = () => hexToArgb(SECONDARY[Math.floor(Math.random() * SECONDARY.length)]);
 
+// Perceived brightness, 0-255, of #RRGGBB or of an ARGB value.
+const brightness = (c: string | number) => {
+  const n = typeof c === "number" ? c : parseInt(c.replace("#", "").slice(-6), 16);
+  return (((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000;
+};
+export const isDarkColor = (hex: string) => brightness(hex) < 128;
+
+// --- the board in the light and dark themes ---
+// A board stores one background, shared by everyone on it. The dark theme shows each light
+// background as a dark counterpart (the default one is --board in globals.css); dark ones stay.
+// Only the display changes, never what is saved.
+const DARK_BOARDS: Record<string, string> = {
+  "#FFFFFF": "#13111A", "#F8F8F8": "#1B1B1D", "#FFF7ED": "#221C15",
+  "#F0FDF4": "#121F18", "#EFF6FF": "#111A26", "#FAF5FF": "#1C1527",
+};
+export function boardColor(hex: string, theme: "light" | "dark") {
+  const h = hex.toUpperCase();
+  if (theme === "light" || isDarkColor(h)) return h;
+  if (DARK_BOARDS[h]) return DARK_BOARDS[h];
+  // Any other light colour: a 10% tint of it over the default dark board.
+  const n = parseInt(h.slice(1, 7), 16), base = 0x13111a;
+  const mix = (shift: number) => Math.round(((base >> shift) & 255) * 0.9 + ((n >> shift) & 255) * 0.1);
+  return `#${((mix(16) << 16) | (mix(8) << 8) | mix(0)).toString(16).padStart(6, "0").toUpperCase()}`;
+}
+
+// Lines and loose text drawn straight on the board: near-black shows light on a dark board, and
+// near-white shows dark on a light one, so the default black arrows stay visible either way.
+export function inkCss(argb: number | string, boardDark: boolean) {
+  const n = typeof argb === "string" ? parseInt(argb, 16) : argb;
+  const alpha = (((n >>> 24) & 255) / 255).toFixed(3);
+  const b = brightness(n);
+  if (boardDark && b < 60) return `rgba(236,233,243,${alpha})`;
+  if (!boardDark && b > 230) return `rgba(26,26,26,${alpha})`;
+  return argbToCss(n);
+}
+
 // --- geometry ---
 export function bounds(o: ShapeObject): Rect {
   if (o.object_type === "circle") return { x: o.center.x - o.radius, y: o.center.y - o.radius, w: o.radius * 2, h: o.radius * 2 };

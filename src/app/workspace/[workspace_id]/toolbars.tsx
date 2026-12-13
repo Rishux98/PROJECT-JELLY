@@ -7,9 +7,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
-  DEFAULT_FONT_SIZE, hexToArgb, isShape, PALETTE, TERTIARY,
+  boardColor, DEFAULT_FONT_SIZE, hexToArgb, isShape, PALETTE, TERTIARY,
   type CanvasObject, type ConnectionType, type FontFamily, type Rect, type ShapeObject, type ShapeType,
 } from "@/lib/canvas";
+import type { Theme } from "@/lib/theme";
 import { ShapeIcon } from "./shapes";
 import { FONT_SIZES, FONTS, hasTextOptions, stepSize } from "./text-style";
 
@@ -97,12 +98,12 @@ function Popover({ button, title, width = "w-52", align = "left", size = "px-2 p
   return (
     <div className="relative">
       <button onClick={() => setOpen(!open)} aria-expanded={open} title={title}
-        className={`flex items-center gap-1.5 rounded-lg border border-tab-border bg-white hover:bg-neutral-50 ${size}`}>
+        className={`flex items-center gap-1.5 rounded-lg border border-tab-border bg-tab hover:bg-neutral-50 ${size}`}>
         {button}<ChevronDown size={12} className="text-neutral-400" />
       </button>
       {open && <>
         <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-        <div className={`absolute top-full z-30 mt-1 ${align === "right" ? "right-0" : "left-0"} ${width} rounded-xl border border-tab-border bg-white p-2 shadow-lg`}>
+        <div className={`absolute top-full z-30 mt-1 ${align === "right" ? "right-0" : "left-0"} ${width} rounded-xl border border-tab-border bg-tab p-2 shadow-lg`}>
           {children(() => setOpen(false))}
         </div>
       </>}
@@ -117,7 +118,7 @@ function ColorPicker({ label, value, colors = PALETTE, none, custom = true, onPi
 }) {
   return (
     <Popover title={label} button={<>
-      <span className="h-4 w-4 rounded border border-black/20"
+      <span className="h-4 w-4 rounded border border-black/20 dark:border-white/25"
         style={{ background: value ?? "repeating-linear-gradient(45deg,#fff 0 3px,#f87171 3px 4px)" }} />
       {label}
     </>}>
@@ -127,7 +128,7 @@ function ColorPicker({ label, value, colors = PALETTE, none, custom = true, onPi
           <div className="grid grid-cols-8 gap-1">
             {colors.map((c) => (
               <button key={c} aria-label={`${label} ${c}`} onClick={() => pick(c)} style={{ background: c }}
-                className={`h-5 w-5 rounded border ${value?.toUpperCase() === c.toUpperCase() ? "border-primary ring-2 ring-primary/40" : "border-black/15"}`} />
+                className={`h-5 w-5 rounded border ${value?.toUpperCase() === c.toUpperCase() ? "border-primary ring-2 ring-primary/40" : "border-black/15 dark:border-white/20"}`} />
             ))}
           </div>
           <div className="mt-2 flex items-center justify-between gap-2 text-xs">
@@ -145,16 +146,17 @@ function ColorPicker({ label, value, colors = PALETTE, none, custom = true, onPi
   );
 }
 
-// Board colours, by name: people pick "Mint", not "#F0FDF4".
+// Board colours, by name: people pick "Mint", not "#F0FDF4". The names hold in both themes: the
+// dark theme shows each light colour as a dark counterpart (boardColor), while the saved value stays.
 const BACKGROUNDS = [
-  ["#FFFFFF", "White"], ["#F8F8F8", "Light grey"], ["#FFF7ED", "Cream"], ["#F0FDF4", "Mint"],
-  ["#EFF6FF", "Sky"], ["#FAF5FF", "Lavender"], ["#1E1E1E", "Dark"],
+  ["#FFFFFF", "Default"], ["#F8F8F8", "Paper"], ["#FFF7ED", "Cream"], ["#F0FDF4", "Mint"],
+  ["#EFF6FF", "Sky"], ["#FAF5FF", "Lavender"], ["#1E1E1E", "Charcoal"],
 ] as const;
 
-export function BackgroundPicker({ value, onPick }: { value: string; onPick: (hex: string) => void }) {
+export function BackgroundPicker({ value, theme, onPick }: { value: string; theme: Theme; onPick: (hex: string) => void }) {
   return (
     <Popover title="Board background" align="right" width="w-44" size="h-8 px-2.5 text-sm" button={<>
-      <span className="h-4 w-4 rounded border border-black/20" style={{ background: value }} />
+      <span className="h-4 w-4 rounded border border-black/20 dark:border-white/25" style={{ background: boardColor(value, theme) }} />
       <span className="hidden lg:inline">Background</span>
     </>}>
       {(close) => BACKGROUNDS.map(([hex, label]) => {
@@ -162,7 +164,7 @@ export function BackgroundPicker({ value, onPick }: { value: string; onPick: (he
         return (
           <button key={hex} aria-pressed={on} onClick={() => { close(); if (!on) onPick(hex); }}
             className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-neutral-100">
-            <span className="h-4 w-4 rounded border border-black/20" style={{ background: hex }} />{label}
+            <span className="h-4 w-4 rounded border border-black/20 dark:border-white/25" style={{ background: boardColor(hex, theme) }} />{label}
             {on && <Check size={14} className="ml-auto text-primary" />}
           </button>
         );
@@ -243,7 +245,7 @@ export function SelectionToolbox({ sel, avoid, inset, onPatch, onRotate, onFlip,
       </> : <ShapeControls o={sel} onPatch={onPatch} onRotate={onRotate} onFlip={onFlip} />}
       <Divider />
       {sel.object_type !== "connector" && <button className={icon} onClick={onDuplicate} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Copy size={16} /></button>}
-      <button className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm text-red-600 hover:bg-red-50" onClick={onDelete}><Trash2 size={15} />Delete</button>
+      <button className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm text-danger hover:bg-danger-soft" onClick={onDelete}><Trash2 size={15} />Delete</button>
     </div>
     {isShape(sel) && hasTextOptions(sel) && <TextControls o={sel} onPatch={onPatch} />}
     </div>

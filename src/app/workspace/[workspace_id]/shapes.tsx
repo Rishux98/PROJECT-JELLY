@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
-  anchorPoint, PRIMARY, ANCHORS, argbToCss, bounds, connectorPoints, deltaToText, labelBox, midpoint, orientation, textOn,
+  anchorPoint, PRIMARY, ANCHORS, argbToCss, bounds, connectorPoints, deltaToText, inkCss, labelBox, midpoint, orientation, textOn,
   type ConnectionType, type ConnectorObject, type LineObject, type Point, type Rect, type ShapeObject, type ShapeType,
 } from "@/lib/canvas";
 import { TEXT_CLASS, textCss, textShortcut } from "./text-style";
@@ -63,13 +63,7 @@ function outline(type: ShapeType, r: Rect, props: React.SVGProps<SVGElement>) {
 export const dash = (style: ConnectionType | undefined, width: number) =>
   style === "dashed" ? `${width * 3 + 4} ${width * 2 + 3}` : style === "dotted" ? `0.1 ${width * 2 + 2}` : undefined;
 
-// Black-ish ink (the default for lines, connectors and text) would vanish on a dark board, so it's drawn light there.
-function inkCss(argb: number | string, darkBoard: boolean) {
-  const n = typeof argb === "string" ? parseInt(argb, 16) : argb;
-  const blackish = ((n >> 16) & 255) < 64 && ((n >> 8) & 255) < 64 && (n & 255) < 64;
-  return darkBoard && blackish ? argbToCss((n >>> 24) * 0x1000000 + 0xe5e5e5) : argbToCss(argb);
-}
-
+// `darkBoard`: the board shows dark (its own colour, or the dark theme), so ink drawn straight on it turns light (inkCss).
 export function Shape({ o, selected, editing, readOnly, darkBoard, onTextDone, onTextStyle }: {
   o: ShapeObject; selected: boolean; editing: boolean; readOnly: boolean; darkBoard: boolean;
   onTextDone: (text: string, height: number) => void;

@@ -2,16 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronUp, CircleAlert, Download, Eye, LoaderCircle, Minus, Plus, Redo2, Sparkles, Undo2 } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, CircleAlert, Download, Eye, LoaderCircle, Minus, Plus, Redo2, Undo2 } from "lucide-react";
 import {
-  labelBox, ANCHORS, anchorPoint, bounds, boxFrom, createConnector, createLine, createShape, deltaToText, duplicate, fitText, flip, hexToArgb,
+  labelBox, ANCHORS, anchorPoint, boardColor, bounds, boxFrom, createConnector, createLine, createShape, deltaToText, duplicate, fitText, flip, hexToArgb,
   isShape, objectBounds, PRIMARY, rotate90, snap45, textOn, textToDelta, translate, withBounds,
   type CanvasObject, type ConnectorObject, type LineObject, type Point, type Rect, type ShapeObject, type WorkspaceRow,
 } from "@/lib/canvas";
 import { DOWNLOADS, downloadPicture, downloadProjectFile, type PictureFormat } from "@/lib/board-export";
 import { createClient } from "@/lib/supabase/client";
+import { JellyIcon } from "@/app/icons";
 import { Logo } from "@/app/Logo";
+import { ThemeToggle, useTheme } from "@/app/ThemeToggle";
 import { HelpButton, Tour, useTour, type TourStep } from "@/app/Tour";
+import { Kbd } from "@/app/ui";
 import { saveObjects, updateWorkspace } from "./actions";
 import Copilot from "./Copilot";
 import { boardBox } from "./BoardPicture";
@@ -30,14 +33,10 @@ type Drag =
   | { kind: "connect"; sourceId: string; anchor: Point };
 
 const TOUR: TourStep[] = [
-  { title: "This is your canvas", body: "Drag empty space to pan and Ctrl + scroll to zoom. Everything saves as you go and syncs live to anyone else with this board open." },
-  { target: "tools", title: "Draw like in Paint", body: <>Pick a shape, line or arrow (or press its key: R, C, D, L, A, T, N…) and drag on the canvas to draw it at any size. Hold Shift for a perfect square, circle or straight line. A single click drops a ready-made one. Double-click a shape to type in it.</> },
-  { title: "Style and arrange", body: "Select a shape to change its fill, outline, size and style, rotate or flip it, or duplicate it. Drag a handle to resize (Shift keeps proportions), Ctrl+drag to copy, and Ctrl+C / Ctrl+V works between boards." },
-  { title: "Connect them", body: "Drag from one of a selected shape's purple dots onto another shape for a connector that follows the shapes. Use the Arrow tool for free arrows that point at anything." },
-  { target: "copilot", title: "Let AI draw it", body: <>Describe a process, or press the microphone and say it in Hindi or English, and the copilot draws the whole flowchart. It can also change the board (&quot;add an OTP step after login&quot;), explain it aloud, or map a GitHub repository, and a meter shows today&apos;s AI spend.</> },
-  { target: "history", title: "Undo anything", body: "AI work too: Ctrl+Z takes back a whole generated flowchart or copilot change in one step." },
-  { target: "export", title: "Take it with you", body: "Download the board as a PNG or JPEG picture, an SVG for slides, or a JellyFlow file to import again later." },
-  { target: "help", title: "Replay any time", body: "Open this tour again from the help button." },
+  { target: "tools", title: "Add shapes", body: <>Pick a shape, line or arrow, or press its key, e.g. <Kbd>R</Kbd> rectangle, <Kbd>D</Kbd> diamond, <Kbd>A</Kbd> arrow. Drag on the board to draw it, and double-click a shape to type in it.</> },
+  { title: "Connect shapes", body: "Select a shape and drag one of its purple dots onto another shape. Click an arrow to restyle it or label it, e.g. Yes / No." },
+  { target: "copilot", title: "AI copilot", body: <>Type or say a process in English or Hindi and the copilot draws it as shapes you can edit. It can also change this board, explain it, or map a GitHub repository. <Kbd>Ctrl</Kbd> + <Kbd>Z</Kbd> takes back a whole drawing or change.</> },
+  { target: "zoom", title: "Move around", body: <>Drag empty space to pan, <Kbd>Ctrl</Kbd> + scroll to zoom. Edits save automatically and show up live for everyone on this board.</> },
 ];
 const CLIP = "jellyflow/objects"; // marker for our own objects on the clipboard
 
@@ -69,6 +68,8 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
   const [hist, setHist] = useState({ past: 0, future: 0 });
   const [name, setName] = useState(workspace.name);
   const [bg, setBg] = useState(workspace.data?.backgroundColor ? `#${workspace.data.backgroundColor.slice(-6)}` : "#FFFFFF");
+  const theme = useTheme();
+  const shown = boardColor(bg, theme); // the saved background as this viewer's theme shows it; only the display changes
   const [status, setStatus] = useState<Status>(null);
   const saving = useRef(0); // saves still on their way
   const [copilot, setCopilot] = useState(false);
@@ -77,7 +78,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
   const drag = useRef<Drag | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const channel = useRef<ReturnType<typeof supabase.channel> | null>(null);
-  const darkBoard = textOn(hexToArgb(bg)) === "#ffffff";
+  const darkBoard = textOn(hexToArgb(shown)) === "#ffffff";
 
   const setObjs = (next: Objects) => {
     objectsRef.current = next;
@@ -222,11 +223,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
 
   // --- adding things ---
   // A new shape from a tool: dropped centred on a point (a click) or filling a dragged-out box.
-  function newShape(t: Tool, at: Point | Rect): ShapeObject {
-    const shape = createShape(t.type!, at, t.rotation);
-    if (shape.object_type === "text_box" && darkBoard) shape.color = hexToArgb("#FFFFFF");
-    return shape;
-  }
+  const newShape = (t: Tool, at: Point | Rect): ShapeObject => createShape(t.type!, at, t.rotation);
 
   // Add a finished drawing. It may already be on screen as a preview, uncommitted.
   // Text boxes and sticky notes open for typing straight away.
@@ -565,7 +562,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
     setSelected(null);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     try {
-      await downloadPicture(svgRef.current!, box, bg, name, format);
+      await downloadPicture(svgRef.current!, box, shown, name, format); // the picture looks like the screen
     } catch (e) {
       setStatus({ tone: "error", text: `Download failed: ${e instanceof Error ? e.message : "unknown error"}` });
     }
@@ -619,12 +616,12 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
         <Link href="/dashboard" className="flex shrink-0 items-center gap-2 font-bold text-primary" title="Back to your projects"
           aria-label="JellyFlow, back to your projects"><Logo size={22} /><span className="hidden sm:inline">JellyFlow</span></Link>
         <span className="hidden text-neutral-300 sm:inline">/</span>
-        <input className="min-w-0 max-w-80 rounded-md px-2 py-1 font-medium outline-none field-sizing-content hover:bg-neutral-100 focus:bg-white focus:ring-2 focus:ring-primary/40 read-only:hover:bg-transparent"
+        <input className="min-w-0 max-w-80 rounded-md px-2 py-1 font-medium outline-none field-sizing-content hover:bg-neutral-100 focus:bg-tab focus:ring-2 focus:ring-primary/40 read-only:hover:bg-transparent"
           value={name} readOnly={readOnly} placeholder="Untitled" aria-label="Project name" title={readOnly ? undefined : "Rename the project"}
           onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
           onBlur={() => name.trim() && name !== workspace.name && saveWorkspace({ name: name.trim() })} />
         {readOnly && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600"><Eye size={13} />View only</span>}
-        <span role="status" className={`min-w-0 items-center gap-1 text-xs ${status?.tone === "error" ? "flex text-red-600" : "hidden text-neutral-400 sm:flex"}`}>
+        <span role="status" className={`min-w-0 items-center gap-1 text-xs ${status?.tone === "error" ? "flex text-danger" : "hidden text-neutral-400 sm:flex"}`}>
           {status && <>
             {status.tone === "busy" ? <LoaderCircle size={13} className="shrink-0 motion-safe:animate-spin" />
               : status.tone === "ok" ? <Check size={13} className="shrink-0" /> : <CircleAlert size={13} className="shrink-0" />}
@@ -635,14 +632,14 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
           {!readOnly && <>
             <button data-tour="copilot" title="AI copilot" aria-label="AI copilot" aria-pressed={copilot} onClick={() => setCopilot(!copilot)}
               className={`inline-flex h-8 items-center gap-1.5 px-2.5 py-0 sm:px-3 ${copilot ? "btn-primary" : "btn-outline border-primary/40 text-primary"}`}>
-              <Sparkles size={15} /><span className="hidden md:inline">AI copilot</span>
+              <JellyIcon size={18} mono={copilot} /><span className="hidden md:inline">AI copilot</span>
             </button>
             <span data-tour="history" className="flex gap-1">
               <button className="btn-outline flex h-8 w-8 items-center justify-center p-0" onClick={undo} disabled={!hist.past} aria-label="Undo" title="Undo (Ctrl+Z)"><Undo2 size={16} /></button>
               <button className="btn-outline flex h-8 w-8 items-center justify-center p-0" onClick={redo} disabled={!hist.future} aria-label="Redo" title="Redo (Ctrl+Y)"><Redo2 size={16} /></button>
             </span>
             <div className="hidden sm:block">
-              <BackgroundPicker value={bg} onPick={(hex) => { setBg(hex); saveWorkspace({ backgroundColor: `#FF${hex.slice(1)}` }); }} />
+              <BackgroundPicker value={bg} theme={theme} onPick={(hex) => { setBg(hex); saveWorkspace({ backgroundColor: `#FF${hex.slice(1)}` }); }} />
             </div>
           </>}
           <div data-tour="export" className="relative">
@@ -652,7 +649,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
             </button>
             {downloadMenu && <>
               <div className="fixed inset-0 z-20" onClick={() => setDownloadMenu(false)} />
-              <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-60 rounded-xl border border-tab-border bg-white py-1 shadow-lg">
+              <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-60 rounded-xl border border-tab-border bg-tab py-1 shadow-lg">
                 {DOWNLOADS.map((d) => (
                   <button key={d.format} role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-neutral-50" onClick={() => download(d.format)}>
                     <span className="block text-sm">{d.label}</span>
@@ -662,6 +659,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
               </div>
             </>}
           </div>
+          <ThemeToggle tip="bottom-end" />
           <HelpButton onClick={tour.start} />
         </div>
       </header>
@@ -686,7 +684,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
         )}
 
         {!all.length && !copilot && (
-          <div className={`pointer-events-none absolute inset-0 z-[5] flex items-center justify-center ${readOnly ? "p-6" : "py-6 pr-6 pl-36"}`}>
+          <div data-theme={darkBoard ? "dark" : "light"} className={`pointer-events-none absolute inset-0 z-[5] flex items-center justify-center ${readOnly ? "p-6" : "py-6 pr-6 pl-36"}`}>
             <div className="max-w-sm rounded-2xl border border-tab-border bg-tab/95 px-6 py-5 text-center shadow-sm">
               <h2 className="font-semibold">{readOnly ? "This board is empty" : "Start your board"}</h2>
               {!readOnly && <>
@@ -694,7 +692,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
                   Pick a shape on the left and drag to draw it, or double-click anywhere to type. Or describe a process and let the AI copilot draw it.
                 </p>
                 <button className="btn-primary pointer-events-auto mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm" onClick={() => setCopilot(true)}>
-                  <Sparkles size={15} />Draw with AI
+                  <JellyIcon size={17} mono />Draw with AI
                 </button>
               </>}
             </div>
@@ -702,7 +700,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
         )}
 
         {(editing || mode !== "pointer") && (
-          <p role="status" className="pointer-events-none absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-neutral-800/85 px-3 py-1 text-xs text-white">
+          <p role="status" className="pointer-events-none absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-neutral-800/85 px-3 py-1 text-xs text-neutral-50">
             {editing ? "Enter for a new line · Esc or click outside when done"
               : mode === "hand" ? "Drag to move around the board"
               : `Drag to draw ${toolById(mode).label.toLowerCase().replace(/ \(.*\)$/, "")} · Shift ${toolById(mode).line ? "for straight angles" : "keeps it even"} · click for a ready-made one · Esc to cancel`}
@@ -710,12 +708,12 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
         )}
 
         {/* zoom controls */}
-        <div className="absolute right-4 bottom-4 z-10 flex items-center gap-1 rounded-xl border border-tab-border bg-tab p-1 shadow-sm">
+        <div data-tour="zoom" className="absolute right-4 bottom-4 z-10 flex items-center gap-1 rounded-xl border border-tab-border bg-tab p-1 shadow-sm">
           <button className="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100" onClick={() => zoomCenter(0.8)} aria-label="Zoom out" title="Zoom out (Ctrl -)"><Minus size={16} /></button>
           <span className="relative flex items-center">
             {/* Type a size and press Enter, like Paint's zoom box. */}
             <input aria-label="Zoom, in percent" title="Type a zoom level (10 to 400) and press Enter"
-              className="w-11 rounded border border-transparent bg-transparent py-0.5 pr-0.5 pl-1 text-right text-sm tabular-nums outline-none hover:border-tab-border focus:border-primary focus:bg-white"
+              className="w-11 rounded border border-transparent bg-transparent py-0.5 pr-0.5 pl-1 text-right text-sm tabular-nums outline-none hover:border-tab-border focus:border-primary focus:bg-tab"
               value={zoomText ?? String(Math.round(view.scale * 100))} inputMode="numeric"
               onFocus={(e) => { setZoomText(String(Math.round(view.scale * 100))); requestAnimationFrame(() => e.target.select()); }}
               onChange={(e) => setZoomText(e.target.value.replace(/[^\d.]/g, ""))}
@@ -729,7 +727,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
             <button className="flex h-7 w-5 items-center justify-center rounded text-neutral-500 hover:bg-neutral-100" aria-label="Zoom presets" aria-expanded={zoomMenu} onClick={() => setZoomMenu(!zoomMenu)}><ChevronUp size={14} /></button>
             {zoomMenu && <>
               <div className="fixed inset-0 z-20" onClick={() => setZoomMenu(false)} />
-              <div role="menu" className="absolute right-0 bottom-full z-30 mb-2 w-36 rounded-xl border border-tab-border bg-white py-1 text-sm shadow-lg">
+              <div role="menu" className="absolute right-0 bottom-full z-30 mb-2 w-36 rounded-xl border border-tab-border bg-tab py-1 text-sm shadow-lg">
                 {[25, 50, 75, 100, 150, 200, 400].map((z) => (
                   <button key={z} role="menuitem" onClick={() => { setZoomMenu(false); zoomTo(z); }}
                     className={`block w-full px-3 py-1 text-left tabular-nums hover:bg-neutral-50 ${Math.round(view.scale * 100) === z ? "text-primary" : ""}`}>{z}%</button>
@@ -743,7 +741,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
         </div>
 
         <svg
-          ref={svgRef} className="h-full w-full touch-none select-none" style={{ background: bg, cursor: mode === "hand" ? "grab" : mode === "pointer" ? "default" : "crosshair" }}
+          ref={svgRef} className="h-full w-full touch-none select-none" style={{ background: shown, cursor: mode === "hand" ? "grab" : mode === "pointer" ? "default" : "crosshair" }}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
           onDoubleClick={(e) => {
             if (readOnly || mode !== "pointer" || (e.target as Element).closest("textarea")) return;
@@ -782,7 +780,8 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
           </g>
         </svg>
       </div>
-      <Tour steps={TOUR} open={tour.open} onClose={tour.close} />
+      {/* Viewers can't draw, so they only get the step about moving around. */}
+      <Tour steps={readOnly ? TOUR.filter((s) => s.target === "zoom") : TOUR} open={tour.open} onClose={tour.close} />
     </div>
   );
 }

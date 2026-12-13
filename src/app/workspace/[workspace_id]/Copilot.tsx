@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  ChevronDown, CircleAlert, CircleCheck, FolderGit2, Languages, LoaderCircle, Mic, ScrollText, ShieldCheck, Sparkles, Square,
+  ChevronDown, CircleAlert, CircleCheck, FolderGit2, Languages, LoaderCircle, Mic, ScrollText, ShieldCheck, Square,
   SquarePen, TriangleAlert, Volume2, VolumeX, Workflow, X,
 } from "lucide-react";
+import { JellyIcon } from "@/app/icons";
 import type { ProviderId } from "@/lib/ai/llm";
 import type { CanvasObject, Point, Rect } from "@/lib/canvas";
 import { MAX_SECONDS, startRecording, type Recording } from "@/lib/voice/recorder";
@@ -199,7 +200,7 @@ export default function Copilot({ workspaceId, origin, onDraw, onEdit, onClose }
     <aside data-tour="copilot-panel" aria-label="AI copilot"
       className="absolute top-4 right-4 bottom-20 z-20 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-tab-border bg-tab shadow-lg">
       <header className="flex items-start gap-3 border-b border-tab-border px-4 py-3">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Sparkles size={16} /></span>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10"><JellyIcon size={22} animated={phase !== "idle"} /></span>
         <div className="min-w-0 flex-1">
           <h2 className="leading-tight font-bold">Board copilot</h2>
           <p className="mt-0.5 text-xs text-neutral-500">Draw, change or explain this board.</p>
@@ -214,7 +215,7 @@ export default function Copilot({ workspaceId, origin, onDraw, onEdit, onClose }
 
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
         {noModel && (
-          <p className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <p className="flex gap-2 rounded-lg border border-warn-ink/20 bg-warn-soft px-3 py-2 text-sm text-warn-ink">
             <TriangleAlert size={16} className="mt-0.5 shrink-0" />
             <span>No model is set up yet. Add <code>PRUNE_API_KEY</code> or <code>FEATHERLESS_API_KEY</code> to <code>.env.local</code> and restart the server.</span>
           </p>
@@ -225,14 +226,14 @@ export default function Copilot({ workspaceId, origin, onDraw, onEdit, onClose }
             {MODES.map(({ id, label, Icon }) => (
               <button key={id} aria-pressed={mode === id} disabled={busy || recording} onClick={() => setMode(id)}
                 className={`flex items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed ${ring} ${
-                  mode === id ? "bg-white text-primary shadow-sm" : "text-neutral-500 hover:text-neutral-800"}`}>
+                  mode === id ? "bg-tab text-primary shadow-sm" : "text-neutral-500 hover:text-neutral-800"}`}>
                 <Icon size={15} className="shrink-0" />{label}
               </button>
             ))}
           </div>
 
           {/* The composer: what to do, and how to send it, in one box. */}
-          <div className={`rounded-lg border bg-white transition-shadow focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 ${recording ? "border-red-300" : "border-tab-border"}`}>
+          <div className={`rounded-lg border bg-tab transition-shadow focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 ${recording ? "border-red-300" : "border-tab-border"}`}>
             {mode === "repo" && (
               <label className="flex items-center gap-2 border-b border-tab-border px-3 py-2.5">
                 <FolderGit2 size={15} className="shrink-0 text-neutral-400" />
@@ -288,7 +289,7 @@ export default function Copilot({ workspaceId, origin, onDraw, onEdit, onClose }
 
           {status && status.providers.length > 1 && (
             <label className="flex items-center justify-between gap-2 text-xs text-neutral-500">Model
-              <select className={`min-w-0 rounded-md border border-tab-border bg-white px-2 py-1 text-xs text-neutral-700 ${ring}`}
+              <select className={`min-w-0 rounded-md border border-tab-border bg-tab px-2 py-1 text-xs text-neutral-700 ${ring}`}
                 value={provider} onChange={(e) => setProvider(e.target.value as ProviderId)} disabled={busy}>
                 {status.providers.map((p) => <option key={p.id} value={p.id}>{p.label}: {p.model}</option>)}
               </select>
@@ -308,14 +309,14 @@ export default function Copilot({ workspaceId, origin, onDraw, onEdit, onClose }
             </div>
           )}
           {error && (
-            <p role="alert" className="flex gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <p role="alert" className="flex gap-2 rounded-lg border border-danger/25 bg-danger-soft px-3 py-2 text-sm text-danger-ink">
               <CircleAlert size={16} className="mt-0.5 shrink-0" /><span>{error}</span>
             </p>
           )}
         </section>
 
         <button disabled={busy || recording || capped || !!noModel} onClick={() => run("explain", "", false)}
-          className={`group flex w-full items-center gap-3 rounded-lg border border-tab-border bg-white px-3 py-2.5 text-left transition-colors hover:border-primary/40 disabled:pointer-events-none disabled:opacity-50 ${ring}`}>
+          className={`group flex w-full items-center gap-3 rounded-lg border border-tab-border bg-tab px-3 py-2.5 text-left transition-colors hover:border-primary/40 disabled:pointer-events-none disabled:opacity-50 ${ring}`}>
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-scaffold text-neutral-500 transition-colors group-hover:text-primary">
             {phase === "explaining" ? <LoaderCircle size={16} className="motion-safe:animate-spin" /> : <ScrollText size={16} />}
           </span>
@@ -328,7 +329,7 @@ export default function Copilot({ workspaceId, origin, onDraw, onEdit, onClose }
         {!result && !(mode === "repo" ? repo : prompt) && (
           <section aria-labelledby="copilot-examples" className="space-y-2">
             <h3 id="copilot-examples" className="text-xs font-medium text-neutral-500">{mode === "repo" ? "Try a public repository" : "Try an example"}</h3>
-            <ul className="divide-y divide-tab-border overflow-hidden rounded-lg border border-tab-border bg-white">
+            <ul className="divide-y divide-tab-border overflow-hidden rounded-lg border border-tab-border bg-tab">
               {EXAMPLES[mode].map((x) => (
                 <li key={x}>
                   <button lang={lang(x)} onClick={() => (mode === "repo" ? setRepo(x) : setPrompt(x))}
@@ -342,7 +343,7 @@ export default function Copilot({ workspaceId, origin, onDraw, onEdit, onClose }
         )}
 
         {result && (
-          <section aria-label="Last result" className="space-y-3 rounded-lg border border-tab-border bg-white p-3">
+          <section aria-label="Last result" className="space-y-3 rounded-lg border border-tab-border bg-tab p-3">
             <div className="flex items-start gap-2">
               <CircleCheck size={16} className="mt-0.5 shrink-0 text-emerald-600" />
               <h3 lang={lang(result.title)} className="min-w-0 flex-1 text-sm font-semibold">{result.title}</h3>
@@ -381,7 +382,7 @@ export default function Copilot({ workspaceId, origin, onDraw, onEdit, onClose }
         <footer data-tour="copilot-meter" className="border-t border-tab-border px-4 py-3">
           <div className="mb-2 flex items-baseline justify-between gap-2 text-xs">
             <span className="font-medium text-neutral-700">Today&apos;s AI spend</span>
-            <span className={`tabular-nums ${capped ? "font-medium text-red-600" : "text-neutral-500"}`}>{usd(usage.spentUsd)} of {usd(usage.capUsd)}</span>
+            <span className={`tabular-nums ${capped ? "font-medium text-danger" : "text-neutral-500"}`}>{usd(usage.spentUsd)} of {usd(usage.capUsd)}</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-scaffold ring-1 ring-tab-border ring-inset" role="meter" aria-label="AI spend today"
             aria-valuemin={0} aria-valuemax={usage.capUsd} aria-valuenow={usage.spentUsd}>
@@ -392,7 +393,7 @@ export default function Copilot({ workspaceId, origin, onDraw, onEdit, onClose }
             <span>{capped ? "Limit reached. It resets at 00:00 UTC." : "Daily limit per person, checked before every request"}</span>
             <span className="shrink-0 tabular-nums">{usage.requests} of {usage.requestCap} requests</span>
           </div>
-          {!usage.persisted && <p className="mt-1 text-[11px] text-amber-700">Counting in memory until supabase/schema.sql is run.</p>}
+          {!usage.persisted && <p className="mt-1 text-[11px] text-warn-ink">Counting in memory until supabase/schema.sql is run.</p>}
         </footer>
       )}
     </aside>
