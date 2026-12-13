@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Minus, Plus, Redo2, Sparkles, Undo2 } from "lucide-react";
 import {
@@ -18,6 +19,9 @@ import { boardBox } from "./BoardPicture";
 import { Connector, Line, Shape } from "./shapes";
 import { hasTextOptions, measureLabel, textShortcut, widestWord } from "./text-style";
 import { SelectionToolbox, TextToolbar, ToolPalette, TOOLS, toolById, type Tool } from "./toolbars";
+import { createLive, LiveCursors, PresenceBar, type Me } from "./LiveCursors";
+import { pendingRequestCount } from "./share-actions";
+import ShareDialog from "./ShareDialog";
 
 type Objects = Record<string, CanvasObject>;
 type Item = ShapeObject | LineObject; // things with a position of their own
@@ -37,6 +41,7 @@ const TOUR: TourStep[] = [
   { target: "copilot", title: "Let AI draw it", body: <>Describe a process, or press the microphone and say it in Hindi or English, and the copilot draws the whole flowchart. It can also change the board (&quot;add an OTP step after login&quot;), explain it aloud, or map a GitHub repository, and a meter shows today&apos;s AI spend.</> },
   { target: "history", title: "Undo anything", body: "AI work too: Ctrl+Z takes back a whole generated flowchart or copilot change in one step." },
   { target: "export", title: "Take it with you", body: "Download the board as a PNG or JPEG picture, an SVG for slides, or a JellyFlow file to import again later." },
+  { target: "share", title: "Bring your team", body: <>Share a link or a join code, and choose who gets in: anyone with it, or only people you approve. You&apos;ll see everyone&apos;s cursor live; press <b>/</b> to say something next to yours.</> },
   { target: "help", title: "Replay any time", body: "Open this tour again from the help button." },
 ];
 const BACKGROUNDS = ["#FFFFFF", "#F8F8F8", "#FFF7ED", "#F0FDF4", "#EFF6FF", "#FAF5FF", "#1E1E1E"];
@@ -50,8 +55,14 @@ function diff(a: Objects, b: Objects) {
 const isItem = (o: CanvasObject | undefined): o is Item => !!o && o.object_type !== "connector";
 const opensForText = (o: Item) => o.object_type === "text_box" || o.object_type === "sticky_note";
 
-export default function Canvas({ workspace, initial, readOnly }: { workspace: WorkspaceRow; initial: CanvasObject[]; readOnly: boolean }) {
+export default function Canvas({ workspace, initial, readOnly, me, isOwner, initialRequests }: {
+  workspace: WorkspaceRow; initial: CanvasObject[]; readOnly: boolean; me: Me; isOwner: boolean; initialRequests: number;
+}) {
   const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
+  const [live] = useState(() => createLive(me));
+  const [share, setShare] = useState(false);
+  const [requests, setRequests] = useState(initialRequests);
   const [objects, setObjects] = useState<Objects>(() => Object.fromEntries(initial.map((o) => [o.id, o])));
   const objectsRef = useRef(objects);
   const [mode, setMode] = useState("pointer");
@@ -85,17 +96,32 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
 
   // --- realtime: one broadcast channel per workspace ("canvas:<workspace id>") ---
   useEffect(() => {
-    const ch = supabase.channel(`canvas:${workspace.id}`);
+    // Presence key: one entry per tab, so the same person in two tabs shows two cursors.
+    const ch = supabase.channel(`canvas:${workspace.id}`, { config: { presence: { key: live.key } } });
     ch.on("broadcast", { event: "canvas" }, ({ payload }) => {
       if (payload.workspace_id !== workspace.id) return;
       const next = { ...objectsRef.current };
       for (const o of payload.upsert as CanvasObject[]) next[o.id] = o;
       for (const id of payload.remove as string[]) delete next[id];
       setObjs(next);
-    }).subscribe();
+    });
+    // The owner changed someone's access: re-check ours on the server (which may now be
+    // view-only, or none).
+    ch.on("broadcast", { event: "access" }, () => router.refresh());
+    live.attach(ch);
+    ch.subscribe((status) => { if (status === "SUBSCRIBED") live.joined(); });
     channel.current = ch;
-    return () => { supabase.removeChannel(ch); };
-  }, [supabase, workspace.id]);
+    return () => { live.detach(); supabase.removeChannel(ch); };
+  }, [supabase, workspace.id, live, router]);
+
+  // Owner: keep the requests badge on the Share button current.
+  useEffect(() => {
+    if (!isOwner) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") pendingRequestCount(workspace.id).then(setRequests, () => {});
+    }, 30_000);
+    return () => clearInterval(t);
+  }, [isOwner, workspace.id]);
 
   const broadcast = (upsert: CanvasObject[], remove: string[] = []) =>
     channel.current?.send({ type: "broadcast", event: "canvas", payload: { workspace_id: workspace.id, upsert, remove } });
@@ -357,6 +383,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
   }
 
   function onPointerMove(e: React.PointerEvent) {
+    live.move(toWorld(e));
     const d = drag.current;
     if (!d) return;
     if (d.kind === "pan") {
@@ -430,6 +457,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
       else if (mod && key === "y") { e.preventDefault(); redo(); }
       else if (mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomCenter(1.2); }
       else if (mod && e.key === "-") { e.preventDefault(); zoomCenter(0.8); }
+      else if (e.key === "/" && !mod && !editing) { e.preventDefault(); live.openChat(); } // cursor chat, viewers too
       else if (readOnly) return;
       else if (mod && key === "d") { e.preventDefault(); if (isItem(sel)) addCopies([sel], 24); }
       else if (isShape(sel) && textShortcut(e, sel)) { e.preventDefault(); styleShape(sel.id, textShortcut(e, sel)!); }
@@ -601,6 +629,14 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
         {readOnly && <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs">View only</span>}
         <span className="text-xs text-neutral-400">{status}</span>
         <div className="ml-auto flex items-center gap-2">
+          <PresenceBar live={live} me={me} />
+          <button data-tour="share" className="btn-primary relative px-3 py-1" onClick={() => setShare(true)}>
+            Share
+            {isOwner && requests > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white"
+                aria-label={`${requests} access ${requests === 1 ? "request" : "requests"}`}>{requests}</span>
+            )}
+          </button>
           {!readOnly && <>
             <button data-tour="copilot" className={`inline-flex items-center gap-1.5 px-3 py-1 ${copilot ? "btn-primary" : "btn-outline border-primary/40 text-primary"}`}
               onClick={() => setCopilot(!copilot)} aria-pressed={copilot}><Sparkles size={15} />AI copilot</button>
@@ -662,6 +698,8 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
           </p>
         )}
 
+        <LiveCursors live={live} view={view} me={me} />
+
         {/* zoom controls */}
         <div className="absolute right-4 bottom-4 z-10 flex items-center gap-1 rounded-xl border border-tab-border bg-tab p-1 shadow-sm">
           <button className="flex h-7 w-7 items-center justify-center rounded-lg text-neutral-600 hover:bg-neutral-100" onClick={() => zoomCenter(0.8)} aria-label="Zoom out" title="Zoom out (Ctrl -)"><Minus size={16} /></button>
@@ -697,7 +735,7 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
 
         <svg
           ref={svgRef} className="h-full w-full touch-none select-none" style={{ background: bg, cursor: mode === "hand" ? "grab" : mode === "pointer" ? "default" : "crosshair" }}
-          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerLeave={() => live.move(null)}
           onDoubleClick={(e) => {
             if (readOnly || mode !== "pointer" || (e.target as Element).closest("textarea")) return;
             // The svg holds pointer capture, so the event's target is the svg: look under the pointer.
@@ -735,6 +773,12 @@ export default function Canvas({ workspace, initial, readOnly }: { workspace: Wo
           </g>
         </svg>
       </div>
+      {share && (
+        <ShareDialog workspaceId={workspace.id} onClose={() => setShare(false)} onChanged={(n) => {
+          setRequests(n);
+          channel.current?.send({ type: "broadcast", event: "access", payload: {} });
+        }} />
+      )}
       <Tour steps={TOUR} open={tour.open} onClose={tour.close} />
     </div>
   );
