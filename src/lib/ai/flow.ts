@@ -74,7 +74,7 @@ const COLOR: Record<FlowKind, string> = {
 const COL_GAP = 80, ROW_GAP = 90, LOOP_GAP = 36;
 
 function shapeFor(n: FlowNode, r: Rect): ShapeObject {
-  const base = { id: crypto.randomUUID(), color: hexToArgb(COLOR[n.kind]), text_delta: textToDelta(n.label) };
+  const base = { id: crypto.randomUUID(), color: hexToArgb(COLOR[n.kind]), text_delta: textToDelta(n.label), ai: true };
   if (n.kind === "start" || n.kind === "end")
     return { ...base, object_type: "circle", center: { x: r.x + r.w / 2, y: r.y + r.h / 2 }, radius: r.w / 2 };
   const type = n.kind === "decision" ? "diamond" : n.kind === "io" ? "parallelogram" : n.kind === "data" ? "cylinder" : n.kind === "note" ? "sticky_note" : "rectangle";

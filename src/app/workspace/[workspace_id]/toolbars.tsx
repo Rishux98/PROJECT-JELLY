@@ -1,0 +1,305 @@
+"use client";
+
+import { useState } from "react";
+import {
+  DEFAULT_FONT_SIZE, hexToArgb, isShape, PALETTE, TERTIARY,
+  type CanvasObject, type ConnectionType, type FontFamily, type ShapeObject, type ShapeType,
+} from "@/lib/canvas";
+import { ShapeIcon } from "./shapes";
+import { FONT_SIZES, FONTS, hasTextOptions, stepSize } from "./text-style";
+
+// --- tools -------------------------------------------------------------------------------------
+
+export type Tool = { id: string; label: string; key?: string; type?: ShapeType; rotation?: number; line?: "line" | "arrow" };
+
+const BASIC: Tool[] = [
+  { id: "pointer", label: "Select", key: "v" },
+  { id: "hand", label: "Pan", key: "h" },
+  { id: "text_box", label: "Text", key: "t", type: "text_box" },
+  { id: "sticky_note", label: "Sticky note", key: "n", type: "sticky_note" },
+  { id: "line", label: "Line", key: "l", line: "line" },
+  { id: "arrow", label: "Arrow", key: "a", line: "arrow" },
+];
+
+// Paint's shape gallery. The four block arrows are one shape, turned.
+const SHAPES: Tool[] = [
+  { id: "rectangle", label: "Rectangle", key: "r", type: "rectangle" },
+  { id: "rounded_rectangle", label: "Rounded rectangle", type: "rounded_rectangle" },
+  { id: "ellipse", label: "Oval (Shift for a circle)", key: "c", type: "ellipse" },
+  { id: "diamond", label: "Diamond", key: "d", type: "diamond" },
+  { id: "triangle", label: "Triangle", type: "triangle" },
+  { id: "right_triangle", label: "Right triangle", type: "right_triangle" },
+  { id: "parallelogram", label: "Parallelogram", key: "p", type: "parallelogram" },
+  { id: "pentagon", label: "Pentagon", type: "pentagon" },
+  { id: "hexagon", label: "Hexagon", type: "hexagon" },
+  { id: "cylinder", label: "Cylinder (database)", type: "cylinder" },
+  { id: "star", label: "Star", type: "star" },
+  { id: "heart", label: "Heart", type: "heart" },
+  { id: "arrow_right", label: "Right arrow", type: "block_arrow" },
+  { id: "arrow_left", label: "Left arrow", type: "block_arrow", rotation: 180 },
+  { id: "arrow_up", label: "Up arrow", type: "block_arrow", rotation: 270 },
+  { id: "arrow_down", label: "Down arrow", type: "block_arrow", rotation: 90 },
+  { id: "callout", label: "Speech bubble", type: "callout" },
+  { id: "lightning", label: "Lightning", type: "lightning" },
+];
+
+export const TOOLS = [...BASIC, ...SHAPES];
+export const toolById = (id: string) => TOOLS.find((t) => t.id === id) ?? BASIC[0];
+
+function ToolIcon({ t }: { t: Tool }) {
+  if (t.type && t.type !== "text_box" && t.type !== "sticky_note") return <ShapeIcon type={t.type} rotation={t.rotation} />;
+  const glyph: Record<string, React.ReactNode> = {
+    pointer: "↖", hand: "✋", text_box: <span className="font-serif text-base font-bold">T</span>,
+    sticky_note: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
+        <path d="M5 4 H19 V14 L14 19 H5 Z" fill="#FDE68A" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
+        <path d="M19 14 H14 V19" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinejoin="round" />
+      </svg>
+    ),
+    line: <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true"><path d="M4 19 L20 5" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" /></svg>,
+    arrow: (
+      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
+        <path d="M4 19 L17 7" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" />
+        <path d="M20 4 L19 12 L12 5 Z" fill="currentColor" />
+      </svg>
+    ),
+  };
+  return <>{glyph[t.id]}</>;
+}
+
+export function ToolPalette({ mode, onMode }: {
+  mode: string; onMode: (id: string) => void;
+}) {
+  const button = (t: Tool) => (
+    <button key={t.id} title={t.key ? `${t.label} (${t.key.toUpperCase()})` : t.label} aria-label={t.label} aria-pressed={mode === t.id}
+      onClick={() => onMode(t.id)}
+      className={`flex h-8 w-8 items-center justify-center rounded-lg text-sm ${mode === t.id ? "bg-primary text-white" : "text-neutral-700 hover:bg-neutral-100"}`}>
+      <ToolIcon t={t} />
+    </button>
+  );
+  return (
+    <nav data-tour="tools" aria-label="Tools"
+      className="absolute top-4 left-4 z-10 flex max-h-[calc(100%-2rem)] flex-col gap-1 overflow-y-auto rounded-xl border border-tab-border bg-tab p-1.5 shadow-sm">
+      <div className="grid grid-cols-3 gap-0.5">{BASIC.map(button)}</div>
+      <p className="mt-1 px-1 text-[10px] font-semibold tracking-wide text-neutral-400 uppercase">Shapes</p>
+      <div className="grid grid-cols-3 gap-0.5">{SHAPES.map(button)}</div>
+    </nav>
+  );
+}
+
+// --- colour picker -----------------------------------------------------------------------------
+
+const toHex = (argb: number | string) =>
+  `#${((typeof argb === "string" ? parseInt(argb, 16) : argb) & 0xffffff).toString(16).padStart(6, "0").toUpperCase()}`;
+
+// A button that opens a small panel below it; a click outside closes it.
+function Popover({ button, title, width = "w-52", children }: {
+  button: React.ReactNode; title: string; width?: string; children: (close: () => void) => React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} title={title}
+        className="flex items-center gap-1.5 rounded-lg border border-tab-border px-2 py-1 text-xs hover:bg-neutral-50">
+        {button} ▾
+      </button>
+      {open && <>
+        <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
+        <div className={`absolute top-full left-0 z-30 mt-1 ${width} rounded-xl border border-tab-border bg-white p-2 shadow-lg`}>
+          {children(() => setOpen(false))}
+        </div>
+      </>}
+    </div>
+  );
+}
+
+// A swatch button that opens Paint's colour grid, a custom colour and, optionally, a "none" choice.
+// custom: false while text is being edited, since the system colour dialog would end the edit.
+function ColorPicker({ label, value, colors = PALETTE, none, custom = true, onPick }: {
+  label: string; value: string | null; colors?: string[]; none?: string; custom?: boolean; onPick: (hex: string | null) => void;
+}) {
+  return (
+    <Popover title={label} button={<>
+      <span className="h-4 w-4 rounded border border-black/20"
+        style={{ background: value ?? "repeating-linear-gradient(45deg,#fff 0 3px,#f87171 3px 4px)" }} />
+      {label}
+    </>}>
+      {(close) => {
+        const pick = (hex: string | null) => { close(); onPick(hex); };
+        return <>
+          <div className="grid grid-cols-8 gap-1">
+            {colors.map((c) => (
+              <button key={c} aria-label={`${label} ${c}`} onClick={() => pick(c)} style={{ background: c }}
+                className={`h-5 w-5 rounded border ${value?.toUpperCase() === c.toUpperCase() ? "border-primary ring-2 ring-primary/40" : "border-black/15"}`} />
+            ))}
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+            {custom ? (
+              <label className="flex cursor-pointer items-center gap-1 text-neutral-600">
+                <input type="color" className="h-5 w-6 cursor-pointer" value={value ?? "#000000"} onChange={(e) => onPick(e.target.value.toUpperCase())} />
+                Custom…
+              </label>
+            ) : <span />}
+            {none && <button className="rounded px-1.5 py-0.5 text-neutral-600 hover:bg-neutral-100" onClick={() => pick(null)}>{none}</button>}
+          </div>
+        </>;
+      }}
+    </Popover>
+  );
+}
+
+// --- selection toolbox -------------------------------------------------------------------------
+
+const SIZES = [0.75, 1.5, 3, 5, 8];
+const Divider = () => <span className="h-6 w-px bg-tab-border" />;
+const small = "rounded border border-tab-border px-1 py-1 text-xs";
+
+function StyleSelect({ value, onChange }: { value: ConnectionType; onChange: (v: ConnectionType) => void }) {
+  return (
+    <select className={small} value={value} aria-label="Line style" onChange={(e) => onChange(e.target.value as ConnectionType)}>
+      <option value="solid">━ Solid</option><option value="dashed">┅ Dashed</option><option value="dotted">┈ Dotted</option>
+    </select>
+  );
+}
+
+export function SelectionToolbox({ sel, onPatch, onRotate, onFlip, onDuplicate, onDelete }: {
+  sel: CanvasObject;
+  onPatch: (patch: Record<string, unknown>) => void;
+  onRotate: () => void;
+  onFlip: (horizontal: boolean) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
+  const icon = "rounded px-2 py-1 text-sm hover:bg-neutral-100";
+  return (
+    <div className="absolute top-4 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2 rounded-xl border border-tab-border bg-tab p-2 shadow-sm">
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      {sel.object_type === "connector" || sel.object_type === "line" ? <>
+        <ColorPicker label="Colour" value={toHex(sel.color)} onPick={(c) => c && onPatch({ color: `ff${c.slice(1)}` })} />
+        <StyleSelect value={sel.connection_type} onChange={(v) => onPatch({ connection_type: v })} />
+        <label className="flex items-center gap-1 text-xs text-neutral-600">Size
+          <input type="range" min={1} max={10} value={sel.thickness} aria-label="Thickness" className="w-20"
+            onChange={(e) => onPatch({ thickness: Number(e.target.value) })} />
+        </label>
+        {sel.object_type === "line" && (
+          <span className="flex overflow-hidden rounded border border-tab-border text-xs" role="group" aria-label="Arrowheads">
+            <button className={`px-2 py-1 ${sel.arrow_start ? "bg-primary/15 text-primary" : ""}`} aria-pressed={!!sel.arrow_start}
+              title="Arrowhead at the start" onClick={() => onPatch({ arrow_start: !sel.arrow_start })}>◀</button>
+            <button className={`border-l border-tab-border px-2 py-1 ${sel.arrow_end ? "bg-primary/15 text-primary" : ""}`} aria-pressed={!!sel.arrow_end}
+              title="Arrowhead at the end" onClick={() => onPatch({ arrow_end: !sel.arrow_end })}>▶</button>
+          </span>
+        )}
+        <input key={sel.id} className="w-24 rounded border border-tab-border px-2 py-1 text-xs" placeholder="Label" aria-label="Line label"
+          defaultValue={sel.label ?? ""} maxLength={30}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+          onBlur={(e) => { const label = e.target.value.trim(); if (label !== (sel.label ?? "")) onPatch({ label: label || undefined }); }} />
+      </> : <ShapeControls o={sel} onPatch={onPatch} onRotate={onRotate} onFlip={onFlip} />}
+      <Divider />
+      {sel.object_type !== "connector" && <button className={icon} onClick={onDuplicate} title="Duplicate (Ctrl+D)">⧉</button>}
+      <button className="rounded px-2 py-1 text-sm text-red-600 hover:bg-red-50" onClick={onDelete}>Delete</button>
+    </div>
+    {isShape(sel) && hasTextOptions(sel) && <TextControls o={sel} onPatch={onPatch} />}
+    </div>
+  );
+}
+
+// Shown on its own while text is being typed. Its buttons don't take focus (mousedown is cancelled),
+// so the cursor stays in the text and the edit carries on.
+export function TextToolbar({ o, onPatch }: { o: ShapeObject; onPatch: (patch: Record<string, unknown>) => void }) {
+  return (
+    <div className="absolute top-4 left-1/2 z-10 -translate-x-1/2 rounded-xl border border-tab-border bg-tab p-2 shadow-sm"
+      onMouseDown={(e) => { if (!(e.target as HTMLElement).closest("input, select")) e.preventDefault(); }}>
+      <TextControls o={o} onPatch={onPatch} editing />
+    </div>
+  );
+}
+
+const AlignIcon = ({ side }: { side: "left" | "center" | "right" }) => {
+  const x = (w: number) => (side === "left" ? 4 : side === "right" ? 20 - w : 12 - w / 2);
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+      {[16, 10, 14, 8].map((w, i) => <rect key={i} x={x(w)} y={5 + i * 4} width={w} height={1.8} rx={0.9} fill="currentColor" />)}
+    </svg>
+  );
+};
+
+function TextControls({ o, onPatch, editing = false }: { o: ShapeObject; onPatch: (patch: Record<string, unknown>) => void; editing?: boolean }) {
+  const size = o.font_size ?? DEFAULT_FONT_SIZE, family = o.font_family ?? "sans", align = o.text_align ?? "center";
+  const isText = o.object_type === "text_box";
+  const toggle = (on: boolean) => `h-7 min-w-7 rounded px-1.5 text-sm ${on ? "bg-primary/15 text-primary" : "hover:bg-neutral-100"}`;
+  const btn = "h-7 rounded px-1.5 text-xs hover:bg-neutral-100 disabled:opacity-40";
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-1.5" role="group" aria-label="Text">
+      <Popover title="Font" width="w-40" button={<span style={{ fontFamily: FONTS[family].css }}>{FONTS[family].label}</span>}>
+        {(close) => (Object.keys(FONTS) as FontFamily[]).map((f) => (
+          <button key={f} onClick={() => { close(); onPatch({ font_family: f === "sans" ? undefined : f }); }}
+            className={`block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 ${f === family ? "text-primary" : ""}`}
+            style={{ fontFamily: FONTS[f].css }}>{FONTS[f].label}</button>
+        ))}
+      </Popover>
+      <span className="flex items-center rounded-lg border border-tab-border">
+        <button className={btn} title="Smaller text (Ctrl+Shift+<)" aria-label="Smaller text" disabled={size <= FONT_SIZES[0]}
+          onClick={() => onPatch({ font_size: stepSize(size, -1) })}>A<span className="text-[9px]">▼</span></button>
+        <Popover title="Text size" width="w-20" button={<span className="tabular-nums">{size}</span>}>
+          {(close) => (
+            <div className="max-h-64 overflow-y-auto">
+              {FONT_SIZES.map((s) => (
+                <button key={s} onClick={() => { close(); onPatch({ font_size: s }); }}
+                  className={`block w-full rounded px-2 py-0.5 text-left text-sm tabular-nums hover:bg-neutral-100 ${s === size ? "text-primary" : ""}`}>{s}</button>
+              ))}
+            </div>
+          )}
+        </Popover>
+        <button className={btn} title="Bigger text (Ctrl+Shift+>)" aria-label="Bigger text" disabled={size >= FONT_SIZES[FONT_SIZES.length - 1]}
+          onClick={() => onPatch({ font_size: stepSize(size, 1) })}>A<span className="text-[9px]">▲</span></button>
+      </span>
+      <span className="flex items-center gap-0.5">
+        <button className={`${toggle(!!o.bold)} font-bold`} aria-pressed={!!o.bold} title="Bold (Ctrl+B)" onClick={() => onPatch({ bold: !o.bold })}>B</button>
+        <button className={`${toggle(!!o.italic)} font-serif italic`} aria-pressed={!!o.italic} title="Italic (Ctrl+I)" onClick={() => onPatch({ italic: !o.italic })}>I</button>
+        <button className={`${toggle(!!o.underline)} underline`} aria-pressed={!!o.underline} title="Underline (Ctrl+U)" onClick={() => onPatch({ underline: !o.underline })}>U</button>
+        <button className={`${toggle(!!o.strike)} line-through`} aria-pressed={!!o.strike} title="Strikethrough" onClick={() => onPatch({ strike: !o.strike })}>S</button>
+      </span>
+      <span className="flex items-center gap-0.5">
+        {(["left", "center", "right"] as const).map((a) => (
+          <button key={a} className={toggle(align === a)} aria-pressed={align === a} title={`Align ${a}`}
+            onClick={() => onPatch({ text_align: a === "center" ? undefined : a })}><AlignIcon side={a} /></button>
+        ))}
+      </span>
+      {isText ? <>
+        <ColorPicker label="Text" value={toHex(o.color)} custom={!editing} onPick={(c) => c && onPatch({ color: hexToArgb(c) })} />
+        <ColorPicker label="Highlight" value={o.text_bg != null ? toHex(o.text_bg) : null} none="None" custom={!editing}
+          onPick={(c) => onPatch({ text_bg: c ? hexToArgb(c) : undefined })} />
+      </> : (
+        <ColorPicker label="Text" value={o.text_color != null ? toHex(o.text_color) : null} none="Auto" custom={!editing}
+          onPick={(c) => onPatch({ text_color: c ? hexToArgb(c) : undefined })} />
+      )}
+    </div>
+  );
+}
+
+function ShapeControls({ o, onPatch, onRotate, onFlip }: {
+  o: ShapeObject; onPatch: (patch: Record<string, unknown>) => void; onRotate: () => void; onFlip: (horizontal: boolean) => void;
+}) {
+  const icon = "rounded px-2 py-1 text-sm hover:bg-neutral-100";
+  if (o.object_type === "text_box") return null; // its colours are with the text controls
+  if (o.object_type === "sticky_note")
+    return <ColorPicker label="Colour" value={toHex(o.color)} colors={[...TERTIARY, "#FDF3B0", "#FFFFFF"]} onPick={(c) => c && onPatch({ color: hexToArgb(c) })} />;
+  const width = o.stroke_width ?? 1.5;
+  return <>
+    <ColorPicker label="Fill" value={o.fill === "none" ? null : toHex(o.color)} none="No fill"
+      onPick={(c) => onPatch(c ? { color: hexToArgb(c), fill: "solid" } : { fill: "none" })} />
+    <ColorPicker label="Outline" value={width > 0 ? (o.stroke_color != null ? toHex(o.stroke_color) : "#404040") : null} none="No outline"
+      onPick={(c) => onPatch(c ? { stroke_color: hexToArgb(c), stroke_width: width > 0 ? width : 2 } : { stroke_width: 0 })} />
+    <select className={small} aria-label="Outline size" value={SIZES.includes(width) ? width : 1.5}
+      onChange={(e) => onPatch({ stroke_width: Number(e.target.value) })}>
+      {SIZES.map((s) => <option key={s} value={s}>{s < 1 ? "Thin" : `${s} px`}</option>)}
+    </select>
+    <StyleSelect value={o.stroke_style ?? "solid"} onChange={(v) => onPatch({ stroke_style: v })} />
+    {o.object_type !== "circle" && <>
+      <Divider />
+      <button className={icon} onClick={onRotate} title="Rotate 90° right">⟳</button>
+      <button className={icon} onClick={() => onFlip(true)} title="Flip horizontal">⇋</button>
+      <button className={icon} onClick={() => onFlip(false)} title="Flip vertical">⇵</button>
+    </>}
+  </>;
+}

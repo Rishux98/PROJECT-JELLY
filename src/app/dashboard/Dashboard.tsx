@@ -1,12 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { signout } from "@/app/auth/actions";
 import { Logo } from "@/app/Logo";
 import { HelpButton, Tour, useTour, type TourStep } from "@/app/Tour";
-import { argbToCss, type WorkspaceRow } from "@/lib/canvas";
-import { createWorkspace, deleteAccount, deleteWorkspace, importWorkspace, renameWorkspace, setStarred, updateProfile } from "./actions";
+import { argbToCss, type CanvasObject, type WorkspaceRow } from "@/lib/canvas";
+import { DOWNLOADS, downloadPicture, downloadProjectFile, type PictureFormat } from "@/lib/board-export";
+import { BoardPicture, boardBox } from "@/app/workspace/[workspace_id]/BoardPicture";
+import {
+  createWorkspace, deleteAccount, deleteWorkspace, duplicateWorkspace, importWorkspace, renameWorkspace, setStarred, updateProfile,
+} from "./actions";
 
 type Profile = { email: string; name: string; avatar: string };
 
@@ -23,7 +27,9 @@ const TOUR: TourStep[] = [
   { target: "help", title: "Replay any time", body: "Open this tour again from the ? button. Each board has its own tour too." },
 ];
 
-export default function Dashboard({ workspaces, profile }: { workspaces: WorkspaceRow[]; profile: Profile }) {
+export default function Dashboard({ workspaces, contents, profile }: {
+  workspaces: WorkspaceRow[]; contents: Record<string, CanvasObject[]>; profile: Profile;
+}) {
   const [tab, setTab] = useState<"all" | "starred">("all");
   const [query, setQuery] = useState("");
   const [showProfile, setShowProfile] = useState(false);
@@ -100,7 +106,7 @@ export default function Dashboard({ workspaces, profile }: { workspaces: Workspa
           </div>
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-5">
-            {list.map((w) => <ProjectCard key={w.id} w={w} run={run} />)}
+            {list.map((w) => <ProjectCard key={w.id} w={w} objects={contents[w.id] ?? []} run={run} />)}
           </div>
         )}
       </main>
@@ -113,40 +119,179 @@ export default function Dashboard({ workspaces, profile }: { workspaces: Workspa
 
 const noop = () => () => {};
 
-function ProjectCard({ w, run }: { w: WorkspaceRow; run: (fn: () => Promise<unknown>) => void }) {
+function ProjectCard({ w, objects, run }: { w: WorkspaceRow; objects: CanvasObject[]; run: (fn: () => Promise<unknown>) => void }) {
   const [menu, setMenu] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState("");
+  const picture = useRef<SVGSVGElement>(null);
   const starred = !!w.data?.isStarred;
   const bg = w.data?.backgroundColor ? argbToCss(w.data.backgroundColor.replace("#", "")) : "#ffffff";
+  const empty = !boardBox(objects);
   // Format in the browser only: the server's locale and timezone differ from the viewer's,
   // which made hydration fail ("PM" vs "pm") and would show server time once deployed.
   const inBrowser = useSyncExternalStore(noop, () => true, () => false);
   const edited = !w["last edited"] ? "Never" : inBrowser ? new Date(w["last edited"]).toLocaleString() : "…";
 
+  async function download(format: PictureFormat | "json") {
+    setMenu(false);
+    if (format === "json") return downloadProjectFile(w, objects);
+    if (!picture.current) return;
+    setBusy("Preparing download…");
+    try {
+      await downloadPicture(picture.current, boardBox(objects)!, bg, w.name, format);
+      setBusy("");
+    } catch (e) {
+      setBusy(`Download failed: ${e instanceof Error ? e.message : "unknown error"}`);
+    }
+  }
+
   return (
-    <div className="group relative overflow-hidden rounded-xl border border-tab-border bg-tab">
-      <Link href={`/workspace/${w.id}`} className="block h-36 border-b border-tab-border" style={{ background: bg }} aria-label={`Open ${w.name}`} />
+    <div className="group relative rounded-xl border border-tab-border bg-tab">
+      <Link href={`/workspace/${w.id}`} aria-label={`Open ${w.name}`} style={{ background: bg }}
+        className="flex h-36 items-center justify-center overflow-hidden rounded-t-xl border-b border-tab-border">
+        {empty ? (
+          <span className="text-xs text-neutral-400">Empty board</span>
+        ) : (
+          <BoardPicture ref={picture} objects={objects} background={bg} className="pointer-events-none h-full w-full p-2" />
+        )}
+      </Link>
       <div className="flex items-start justify-between gap-2 p-3">
-        <div className="min-w-0">
-          <div className="truncate font-medium">{w.name}</div>
-          <div className="text-xs text-neutral-500">Edited {edited}</div>
+        <div className="min-w-0 flex-1">
+          {renaming ? (
+            <RenameField name={w.name} onDone={(name) => {
+              setRenaming(false);
+              if (name !== null && name.trim() && name.trim() !== w.name) run(() => renameWorkspace(w.id, name));
+            }} />
+          ) : (
+            <div className="truncate font-medium" onDoubleClick={() => setRenaming(true)} title="Double-click to rename">{w.name}</div>
+          )}
+          <div className="text-xs text-neutral-500">{busy || `Edited ${edited}`}</div>
         </div>
         <button aria-label={starred ? "Unstar" : "Star"} className={starred ? "text-primary" : "text-neutral-300 hover:text-primary"}
           onClick={() => run(() => setStarred(w.id, !starred))}>★</button>
-        <button aria-label="Project options" className="px-1 text-neutral-500" onClick={() => setMenu(!menu)}>⋮</button>
-      </div>
-      {menu && (
-        <div className="absolute right-3 bottom-14 z-10 flex w-36 flex-col rounded-lg border border-tab-border bg-white py-1 text-sm shadow-lg">
-          <button className="px-3 py-2 text-left hover:bg-neutral-50" onClick={() => {
-            setMenu(false);
-            const name = prompt("Rename project", w.name);
-            if (name !== null) run(() => renameWorkspace(w.id, name));
-          }}>Rename</button>
-          <button className="px-3 py-2 text-left text-red-600 hover:bg-neutral-50" onClick={() => {
-            setMenu(false);
-            if (confirm(`Delete "${w.name}"? This cannot be undone.`)) run(() => deleteWorkspace(w.id));
-          }}>Delete</button>
+        <div className="relative">
+          <button aria-label="Project options" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}
+            className={`rounded px-1.5 text-neutral-500 hover:bg-neutral-100 ${menu ? "bg-neutral-100" : ""}`}>⋮</button>
+          {menu && (
+            <ProjectMenu w={w} starred={starred} empty={empty} onClose={() => setMenu(false)}
+              onRename={() => { setMenu(false); setRenaming(true); }}
+              onCopy={() => { setMenu(false); run(() => duplicateWorkspace(w.id)); }}
+              onStar={() => { setMenu(false); run(() => setStarred(w.id, !starred)); }}
+              onDownload={download}
+              onDelete={() => { setMenu(false); setConfirmDelete(true); }} />
+          )}
         </div>
+      </div>
+      {confirmDelete && (
+        <Dialog title={`Delete "${w.name}"?`} onClose={() => setConfirmDelete(false)}>
+          <p className="text-sm text-neutral-600">The board and everything on it will be deleted. This cannot be undone.</p>
+          <p className="text-sm text-neutral-600">Tip: download it as a JellyFlow file first to keep a copy.</p>
+          <div className="flex justify-end gap-2 pt-2">
+            <button className="btn-outline" autoFocus onClick={() => setConfirmDelete(false)}>Cancel</button>
+            <button className="rounded-lg bg-red-600 px-4 py-2 font-medium text-white hover:bg-red-700"
+              onClick={() => { setConfirmDelete(false); run(() => deleteWorkspace(w.id)); }}>Delete</button>
+          </div>
+        </Dialog>
       )}
+    </div>
+  );
+}
+
+// The project's menu, laid out like Paint's File menu: open, rename, copy, "Download as" with a
+// list of formats beside it, and delete at the bottom. Esc or a click outside closes it.
+function ProjectMenu({ w, starred, empty, onClose, onRename, onCopy, onStar, onDownload, onDelete }: {
+  w: WorkspaceRow; starred: boolean; empty: boolean; onClose: () => void; onRename: () => void; onCopy: () => void;
+  onStar: () => void; onDownload: (format: PictureFormat | "json") => void; onDelete: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [sub, setSub] = useState(false);
+  const [side, setSide] = useState<"left" | "right">("right");
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+  useEffect(() => {
+    const el = ref.current!;
+    el.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    // Open the "Download as" list on whichever side has room.
+    setSide(el.getBoundingClientRect().right + 260 > window.innerWidth ? "left" : "right");
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Up and down arrows move between the items, as in a desktop menu.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const items = [...ref.current!.querySelectorAll<HTMLElement>("[role=menuitem]:not([disabled])")];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+  };
+  const item = "flex w-full items-center gap-3 px-3 py-1.5 text-left text-sm hover:bg-neutral-50 focus:bg-neutral-100 focus:outline-none disabled:opacity-40";
+  const icon = "w-4 text-center text-neutral-500";
+  return <>
+    <div className="fixed inset-0 z-20" onClick={onClose} />
+    <div ref={ref} role="menu" aria-label={`${w.name} options`} onKeyDown={onKeyDown}
+      className="absolute top-full right-0 z-30 mt-1 w-52 rounded-xl border border-tab-border bg-white py-1 shadow-lg">
+      <Link role="menuitem" href={`/workspace/${w.id}`} className={item}><span className={icon}>↗</span>Open</Link>
+      <a role="menuitem" href={`/workspace/${w.id}`} target="_blank" rel="noopener" className={item} onClick={onClose}><span className={icon}>⧉</span>Open in new tab</a>
+      <div className="my-1 border-t border-tab-border" />
+      <button role="menuitem" className={item} onClick={onRename}><span className={icon}>✎</span>Rename</button>
+      <button role="menuitem" className={item} onClick={onCopy}><span className={icon}>⎘</span>Make a copy</button>
+      <button role="menuitem" className={item} onClick={onStar}><span className={icon}>★</span>{starred ? "Remove star" : "Add star"}</button>
+      <div className="my-1 border-t border-tab-border" />
+      <div className="relative" onMouseEnter={() => setSub(true)} onMouseLeave={() => setSub(false)}>
+        <button role="menuitem" aria-haspopup="menu" aria-expanded={sub} className={item}
+          onClick={() => setSub(!sub)} onKeyDown={(e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); setSub(true); } }}>
+          <span className={icon}>⤓</span>Download as<span className="ml-auto text-neutral-400">▸</span>
+        </button>
+        {sub && (
+          <div role="menu" aria-label="Download as"
+            className={`absolute top-0 z-40 w-64 rounded-xl border border-tab-border bg-white py-1 shadow-lg ${side === "right" ? "left-full ml-1" : "right-full mr-1"}`}>
+            {DOWNLOADS.map((d) => {
+              const off = empty && d.format !== "json";
+              return (
+                <button key={d.format} role="menuitem" disabled={off} className={`${item} flex-col items-start gap-0`} onClick={() => onDownload(d.format)}>
+                  <span>{d.label}</span>
+                  <span className="text-xs text-neutral-500">{off ? "The board is empty" : d.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      <div className="my-1 border-t border-tab-border" />
+      <button role="menuitem" className={`${item} text-red-600`} onClick={onDelete}><span className="w-4 text-center">🗑</span>Delete</button>
+    </div>
+  </>;
+}
+
+function RenameField({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
+  const done = useRef(false);
+  const finish = (value: string | null) => { if (!done.current) { done.current = true; onDone(value); } };
+  return (
+    <input aria-label="Project name" defaultValue={name} maxLength={120} autoFocus onFocus={(e) => e.target.select()}
+      className="w-full rounded border border-primary px-1 py-0.5 font-medium outline-none"
+      onBlur={(e) => finish(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") finish(e.currentTarget.value);
+        if (e.key === "Escape") finish(null);
+      }} />
+  );
+}
+
+function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
+      <div role="alertdialog" aria-label={title} className="w-full max-w-sm space-y-3 rounded-xl bg-white p-6" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold break-words">{title}</h2>
+        {children}
+      </div>
     </div>
   );
 }
