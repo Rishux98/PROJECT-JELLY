@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { adminAuth } from "@/lib/firebase/admin";
 import { people } from "@/lib/sharing";
 import { db } from "@/lib/supabase/server";
-import Dashboard, { type PendingRequest, type SharedRow } from "./Dashboard";
+import Dashboard, { type PendingRequest, type SharedRow, type Teammate } from "./Dashboard";
 
 const newestFirst = { ascending: false, nullsFirst: false };
 
@@ -27,7 +27,9 @@ export default async function DashboardPage() {
   const boardIds = [...owned, ...sharedRows.map((s) => s.w)].map((w) => w.id);
 
   const [person, { data: incoming }, { data: rows }] = await Promise.all([
-    people([...sharedRows.map((s) => s.w.owner), ...asked.flatMap((r) => (r.workspace ? [r.workspace.owner] : []))]),
+    // Owners and members of every board, for the team pictures on the cards.
+    people([...[...owned, ...sharedRows.map((s) => s.w)].flatMap((w) => [w.owner, ...w.editorId, ...w.viewerId]),
+      ...asked.flatMap((r) => (r.workspace ? [r.workspace.owner] : []))]),
     // Requests waiting on boards I own, for a badge on each card.
     owned.length ? db().from("join_request").select("workspace_id").in("workspace_id", owned.map((w) => w.id)) : { data: [] },
     // Each project's contents, for the picture on its card (shared boards too).
@@ -45,7 +47,14 @@ export default async function DashboardPage() {
     ? [{ workspaceId: r.workspace_id as string, name: r.workspace.name, ownerName: person(r.workspace.owner).name, requestedAt: r.created_at as string }]
     : []);
 
+  // Everyone else on each board, owner first.
+  const team: Record<string, Teammate[]> = {};
+  for (const w of [...owned, ...sharedRows.map((s) => s.w)])
+    team[w.id] = [...new Set([w.owner, ...w.editorId, ...w.viewerId])].filter((u) => u !== uid)
+      .map((u) => { const p = person(u); return { uid: u, name: p.name, avatar: p.avatar }; });
+
   const profile = {
+    uid,
     email: account.email ?? "",
     name: account.displayName ?? account.email?.split("@")[0] ?? "",
     avatar: account.photoURL ?? "",
@@ -53,6 +62,6 @@ export default async function DashboardPage() {
 
   return (
     <Dashboard workspaces={owned} shared={shared} pending={pending} requestCounts={requestCounts}
-      contents={contents} profile={profile} />
+      contents={contents} team={team} profile={profile} />
   );
 }

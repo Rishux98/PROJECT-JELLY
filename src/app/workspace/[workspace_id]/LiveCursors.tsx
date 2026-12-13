@@ -1,9 +1,9 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import type { Point } from "@/lib/canvas";
-import { Avatar } from "@/app/Avatar";
+import { StatusAvatar } from "@/app/Avatar";
 
 // Live cursors, presence and cursor chat on the board's realtime channel ("canvas:<id>").
 // Cursors are broadcast in world coordinates, so they line up whatever each person's zoom and
@@ -177,16 +177,46 @@ export function LiveCursors({ live, view, me }: { live: Live; view: { x: number;
   );
 }
 
-/** Who's here now: avatars in the top bar, one per person even with several tabs open. */
-export function PresenceBar({ live, me }: { live: Live; me: Me }) {
+export type TeamMember = { uid: string; name: string; avatar: string; role: "owner" | "editor" | "viewer" };
+
+/**
+ * The board's team in the top bar: everyone it's shared with, a green dot on whoever has JellyFlow
+ * open (dashboard or a board), and a cursor-coloured ring on those on this board now. One avatar
+ * per person, even with several tabs open. Someone on the board who isn't in the list yet has just
+ * joined by link or code: onNewcomer reloads the list from the server.
+ */
+export function TeamBar({ live, me, team, online, onNewcomer }: {
+  live: Live; me: Me; team: TeamMember[]; online: Set<string>; onNewcomer: () => void;
+}) {
   const s = useLive(live);
-  const others = [...new Map(s.peers.filter((p) => p.uid !== me.uid).map((p) => [p.uid, p])).values()];
-  if (!others.length) return null;
-  const shown = others.slice(0, 4);
+  const here = new Map(s.peers.filter((p) => p.uid !== me.uid).map((p) => [p.uid, p]));
+  const known = new Set(team.map((t) => t.uid));
+  const newcomer = [...here.keys()].find((uid) => !known.has(uid));
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (newcomer && !asked.current.has(newcomer)) { asked.current.add(newcomer); onNewcomer(); }
+  }, [newcomer, onNewcomer]);
+
+  const people = [
+    ...team.filter((t) => t.uid !== me.uid),
+    ...[...here.values()].filter((p) => !known.has(p.uid)).map((p) => ({ uid: p.uid, name: p.name, avatar: p.avatar, role: "viewer" as const })),
+  ].map((t) => ({ ...t, here: here.get(t.uid), on: here.has(t.uid) || online.has(t.uid) }))
+    .sort((a, b) => Number(!!b.here) - Number(!!a.here) || Number(b.on) - Number(a.on));
+  if (!people.length) return null;
+  const shown = people.slice(0, 5);
+  const onCount = people.filter((p) => p.on).length;
   return (
-    <div className="flex items-center" aria-label={`${others.length} other ${others.length === 1 ? "person" : "people"} here`}>
-      {shown.map((p) => <Avatar key={p.uid} name={p.name} src={p.avatar} size={28} color={p.color} className="-ml-1.5 border-2 border-tab first:ml-0" />)}
-      {others.length > shown.length && <span className="-ml-1.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-tab bg-neutral-200 text-xs font-medium">+{others.length - shown.length}</span>}
+    <div className="flex items-center" role="group" aria-label={`Team: ${onCount} of ${people.length} online`}>
+      {shown.map((p) => (
+        <StatusAvatar key={p.uid} name={p.name} src={p.here?.avatar || p.avatar} size={26} color={p.here?.color} online={p.on}
+          where={p.here ? "on this board" : "online"} className="-ml-1.5 first:ml-0" />
+      ))}
+      {people.length > shown.length && (
+        <span title={people.slice(shown.length).map((p) => `${p.name}: ${p.on ? "online" : "offline"}`).join("\n")}
+          className="-ml-1.5 flex h-[30px] w-[30px] items-center justify-center rounded-full border-2 border-tab bg-neutral-200 text-xs font-medium">
+          +{people.length - shown.length}
+        </span>
+      )}
     </div>
   );
 }

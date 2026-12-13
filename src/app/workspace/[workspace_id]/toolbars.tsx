@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import {
-  AArrowDown, AArrowUp, ArrowLeft, ArrowRight, Bold, Check, ChevronDown, Copy, FlipHorizontal2, FlipVertical2, Hand, Italic, MousePointer2,
+  AArrowDown, AArrowUp, ArrowLeft, ArrowRight, Bold, Check, ChevronDown, Copy, FlipHorizontal2, FlipVertical2, Hand, Italic, Lock, LockOpen, MousePointer2,
   MoveUpRight, RotateCw, Slash, StickyNote, Strikethrough, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Type, Underline,
   type LucideIcon,
 } from "lucide-react";
@@ -64,8 +64,8 @@ function ToolIcon({ t }: { t: Tool }) {
   return t.type ? <ShapeIcon type={t.type} rotation={t.rotation} /> : null;
 }
 
-export function ToolPalette({ mode, onMode }: {
-  mode: string; onMode: (id: string) => void;
+export function ToolPalette({ mode, onMode, locked, onLock }: {
+  mode: string; onMode: (id: string) => void; locked: boolean; onLock: () => void;
 }) {
   const button = (t: Tool) => (
     <button key={t.id} title={t.key ? `${t.label} (${t.key.toUpperCase()})` : t.label} aria-label={t.label} aria-pressed={mode === t.id}
@@ -78,6 +78,12 @@ export function ToolPalette({ mode, onMode }: {
     <nav data-tour="tools" aria-label="Tools"
       className="absolute top-4 left-4 z-10 flex max-h-[calc(100%-2rem)] flex-col gap-1 overflow-y-auto rounded-xl border border-tab-border bg-tab p-1.5 shadow-sm">
       <div className="grid grid-cols-3 gap-0.5">{BASIC.map(button)}</div>
+      {/* Tool lock: off, a tool draws once and goes back to Select; on, it stays picked. */}
+      <button onClick={onLock} aria-pressed={locked} aria-label="Lock tool"
+        title={locked ? "Tool locked: it stays picked after each drawing. Click or press Q to unlock" : "Lock the tool to draw several in a row (Q)"}
+        className={`flex h-7 items-center justify-center gap-1.5 rounded-lg text-xs font-medium ${locked ? "bg-primary/15 text-primary" : "text-neutral-600 hover:bg-neutral-100"}`}>
+        {locked ? <Lock size={14} /> : <LockOpen size={14} />}{locked ? "Locked" : "Lock tool"}
+      </button>
       <p className="mt-1 px-1 text-[11px] font-medium text-neutral-400">Shapes</p>
       <div className="grid grid-cols-3 gap-0.5">{SHAPES.map(button)}</div>
     </nav>

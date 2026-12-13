@@ -14,6 +14,8 @@ import { Logo } from "@/app/Logo";
 import { ThemeToggle, useTheme } from "@/app/ThemeToggle";
 import { HelpButton, Tour, useTour, type TourStep } from "@/app/Tour";
 import { IconButton } from "@/app/ui";
+import { StatusAvatar } from "@/app/Avatar";
+import { useOnline } from "@/lib/online";
 import { boardColor, isDarkColor, type CanvasObject, type Role, type WorkspaceRow } from "@/lib/canvas";
 import { DOWNLOADS, downloadPicture, downloadProjectFile, type PictureFormat } from "@/lib/board-export";
 import { BoardPicture, boardBox } from "@/app/workspace/[workspace_id]/BoardPicture";
@@ -21,7 +23,8 @@ import {
   createWorkspace, deleteAccount, deleteWorkspace, duplicateWorkspace, importWorkspace, renameWorkspace, setStarred, updateProfile,
 } from "./actions";
 
-type Profile = { email: string; name: string; avatar: string };
+type Profile = { uid: string; email: string; name: string; avatar: string };
+export type Teammate = { uid: string; name: string; avatar: string };
 type Run = (fn: () => Promise<unknown>) => void;
 export type SharedRow = WorkspaceRow & { role: Role; ownerName: string };
 export type PendingRequest = { workspaceId: string; name: string; ownerName: string; requestedAt: string };
@@ -53,10 +56,11 @@ function editedLabel(iso: string | null, minute: number) {
   return `Edited ${new Date(iso).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" })}`;
 }
 
-export default function Dashboard({ workspaces, shared, pending: requested, requestCounts, contents, profile }: {
+export default function Dashboard({ workspaces, shared, pending: requested, requestCounts, contents, team, profile }: {
   workspaces: WorkspaceRow[]; shared: SharedRow[]; pending: PendingRequest[]; requestCounts: Record<string, number>;
-  contents: Record<string, CanvasObject[]>; profile: Profile;
+  contents: Record<string, CanvasObject[]>; team: Record<string, Teammate[]>; profile: Profile;
 }) {
+  const online = useOnline(profile.uid);
   const [tab, setTab] = useState<Tab>("all");
   const [query, setQuery] = useState("");
   const [showProfile, setShowProfile] = useState(false);
@@ -129,14 +133,7 @@ export default function Dashboard({ workspaces, shared, pending: requested, requ
         <div className="mt-auto flex items-center gap-2 border-t border-tab-border pt-4">
           <button className="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 text-left hover:bg-neutral-50" onClick={() => setShowProfile(true)}
             aria-label="Edit profile">
-            {profile.avatar ? (
-              // eslint-disable-next-line @next/next/no-img-element -- avatars come from arbitrary OAuth/storage hosts
-              <img src={profile.avatar} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
-            ) : (
-              <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 font-bold text-primary">
-                {profile.name.charAt(0).toUpperCase() || "?"}
-              </span>
-            )}
+            <StatusAvatar name={profile.name} src={profile.avatar} size={34} online where="online, your team sees you" />
             <span className="min-w-0">
               <span className="block truncate text-sm font-semibold">{profile.name}</span>
               <span className="block truncate text-xs text-neutral-500">{profile.email}</span>
@@ -198,7 +195,7 @@ export default function Dashboard({ workspaces, shared, pending: requested, requ
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-5">
             {list.map((w) => (
-              <ProjectCard key={w.id} w={w} objects={contents[w.id] ?? []} minute={minute} requests={requestCounts[w.id] ?? 0} run={run} />
+              <ProjectCard key={w.id} w={w} objects={contents[w.id] ?? []} team={team[w.id] ?? []} online={online} minute={minute} requests={requestCounts[w.id] ?? 0} run={run} />
             ))}
           </div>
         )}
@@ -211,8 +208,27 @@ export default function Dashboard({ workspaces, shared, pending: requested, requ
   );
 }
 
-function ProjectCard({ w, objects, minute, requests, run }: {
-  w: WorkspaceRow | SharedRow; objects: CanvasObject[]; minute: number; requests: number; run: Run;
+// Who else is on a board, on its card: online people first, each with a green dot while they
+// have JellyFlow open.
+function TeamPictures({ team, online }: { team: Teammate[]; online: Set<string> }) {
+  const people = [...team].sort((a, b) => Number(online.has(b.uid)) - Number(online.has(a.uid)));
+  const shown = people.slice(0, 4);
+  const on = people.filter((p) => online.has(p.uid)).length;
+  return (
+    <span role="group" aria-label={`Team: ${on} of ${people.length} online`} className="absolute bottom-2 left-2 flex items-center">
+      {shown.map((p) => <StatusAvatar key={p.uid} name={p.name} src={p.avatar} size={28} online={online.has(p.uid)} className="-ml-2 first:ml-0" />)}
+      {people.length > shown.length && (
+        <span className="-ml-2 flex h-8 w-8 items-center justify-center rounded-full border-2 border-tab bg-neutral-200 text-xs font-medium"
+          title={people.slice(shown.length).map((p) => `${p.name}: ${online.has(p.uid) ? "online" : "offline"}`).join("\n")}>
+          +{people.length - shown.length}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function ProjectCard({ w, objects, team, online, minute, requests, run }: {
+  w: WorkspaceRow | SharedRow; objects: CanvasObject[]; team: Teammate[]; online: Set<string>; minute: number; requests: number; run: Run;
 }) {
   const [menu, setMenu] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -260,6 +276,7 @@ function ProjectCard({ w, objects, minute, requests, run }: {
             {requests} {requests === 1 ? "request" : "requests"}
           </span>
         )}
+        {team.length > 0 && <TeamPictures team={team} online={online} />}
       </Link>
       <div className="flex items-start justify-between gap-2 p-3">
         <div className="min-w-0 flex-1">

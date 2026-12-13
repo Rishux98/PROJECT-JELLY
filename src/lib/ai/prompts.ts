@@ -35,8 +35,7 @@ Rules:
 export const EXPLAIN = `You explain a flowchart from a whiteboard to someone who is listening, not reading.
 You get it as JSON: shapes with a kind and a label, and edges from one shape to another, some with labels.
 Reply with 3 to 5 plain sentences and nothing else: no markdown, no lists, no shape ids.
-Walk through the flow from the start, say what happens at each decision and where loops go back to.
-Write in the language most labels are in (Hindi in Devanagari if they are Hindi).`;
+Walk through the flow from the start, say what happens at each decision and where loops go back to.`;
 
 // Repository -> flowchart, after GitDiagram (github.com/ahmedkhaleel2004/gitdiagram, MIT): the model reads the
 // README, a manifest and the file tree, answers with a strict graph whose nodes name real paths, and the
